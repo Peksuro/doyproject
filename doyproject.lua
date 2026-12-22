@@ -10768,11 +10768,14 @@ end
 -- PETA: sudut pandang orang pertama sambil memegang peta
 ----------------------------------------------------------------
 ;(function()
-	local SEL, LEBAR = 56, 448 -- jumlah kotak per sisi, lebar gambar peta (piksel)
+	local LEBAR, SEL = 448, 112 -- lebar gambar peta (piksel), jumlah titik per sisi (4 px per titik)
 	local jangkauan = 600 -- lebar area peta (stud)
 	local aktifPeta, sesi = false, 0
 	local folder, papan, tangan = nil, nil, {}
-	local kotak, penanda, koordinat, judul = {}, nil, nil, nil
+	local garis, kanvas, penanda, koordinat, judul = {}, nil, nil, nil, nil
+	local pelepasKursor = nil
+	local konKlik = {} -- koneksi klik/ketuk pada peta
+	local pesan, pesanSampai = "", 0
 	local pusat = nil
 	local modeAsli, zoomAsli = nil, nil
 
@@ -10805,7 +10808,7 @@ end
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		local daftar = table.clone(abaikan)
-		for _ = 1, 4 do
+		for _ = 1, 15 do
 			params.FilterDescendantsInstances = daftar
 			local r = workspace:Raycast(Vector3.new(x, atas, z), Vector3.new(0, -900, 0), params)
 			if not r then break end
@@ -10830,6 +10833,28 @@ end
 		return Color3.fromRGB(196, 176, 135) -- kosong: warna kertas
 	end
 
+	-- Gambar satu baris: titik bersebelahan yang warnanya sama digabung agar ringan
+	local function gambarGaris(warna, b)
+		for _, f in ipairs(garis[b] or {}) do
+			f:Destroy()
+		end
+		garis[b] = {}
+		local ukuran = LEBAR / SEL
+		local awal = 1
+		for k = 2, SEL + 1 do
+			if k > SEL or warna[k] ~= warna[awal] then
+				local f = Instance.new("Frame")
+				f.Position = UDim2.fromOffset((awal - 1) * ukuran, (b - 1) * ukuran)
+				f.Size = UDim2.fromOffset((k - awal) * ukuran, ukuran)
+				f.BorderSizePixel = 0
+				f.BackgroundColor3 = warna[awal]
+				f.Parent = kanvas
+				table.insert(garis[b], f)
+				awal = k
+			end
+		end
+	end
+
 	local function pindai()
 		local r = akar()
 		if not r then return end
@@ -10844,14 +10869,27 @@ end
 					table.insert(abaikan, pl.Character)
 				end
 			end
-			for baris = 1, SEL do
-				for kolom = 1, SEL do
-					if ini ~= sesi then return end
-					local x = asal.X + ((kolom - 0.5) / SEL - 0.5) * lebar
-					local z = asal.Z + ((baris - 0.5) / SEL - 0.5) * lebar
-					kotak[(baris - 1) * SEL + kolom].BackgroundColor3 = warnaDi(x, z, asal.Y + 250, abaikan)
+			local mulai = os.clock()
+			for b = 1, SEL do
+				local warna = {}
+				for k = 1, SEL do
+					local x = asal.X + ((k - 0.5) / SEL - 0.5) * lebar
+					local z = asal.Z + ((b - 0.5) / SEL - 0.5) * lebar
+					local c = warnaDi(x, z, asal.Y + 250, abaikan)
+					-- bulatkan warna supaya titik yang mirip bisa digabung
+					warna[k] = Color3.new(
+						math.floor(c.R * 24 + 0.5) / 24,
+						math.floor(c.G * 24 + 0.5) / 24,
+						math.floor(c.B * 24 + 0.5) / 24
+					)
+					-- beri jeda agar game tidak patah-patah
+					if os.clock() - mulai > 0.008 then
+						task.wait()
+						if ini ~= sesi then return end
+						mulai = os.clock()
+					end
 				end
-				if baris % 4 == 0 then task.wait() end
+				gambarGaris(warna, b)
 			end
 		end)
 	end
@@ -10896,21 +10934,10 @@ end
 		gambar.ClipsDescendants = true
 		gambar.Parent = kertas
 
-		table.clear(kotak)
-		local u = LEBAR / SEL
-		for baris = 1, SEL do
-			for kolom = 1, SEL do
-				local f = Instance.new("Frame")
-				f.Position = UDim2.fromOffset((kolom - 1) * u, (baris - 1) * u)
-				f.Size = UDim2.fromOffset(u, u)
-				f.BorderSizePixel = 0
-				f.BackgroundColor3 = Color3.fromRGB(196, 176, 135)
-				f.Parent = gambar
-				kotak[(baris - 1) * SEL + kolom] = f
-			end
-		end
+		table.clear(garis)
+		kanvas = gambar
 
-		teks(gambar, "U", UDim2.new(0.5, -15, 0, 2), UDim2.fromOffset(30, 24), 22, Color3.new(1, 1, 1))
+		teks(gambar, "U", UDim2.new(0.5, -15, 0, 2), UDim2.fromOffset(30, 24), 22, Color3.new(1, 1, 1)).ZIndex = 3
 		penanda = teks(gambar, "▲", UDim2.fromOffset(0, 0), UDim2.fromOffset(34, 34), 30, Color3.fromRGB(235, 30, 30))
 		penanda.AnchorPoint = Vector2.new(0.5, 0.5)
 		penanda.TextStrokeTransparency = 0
@@ -10935,7 +10962,19 @@ end
 		end
 	end
 
+	-- Orang pertama mengunci kursor di tengah layar; lepaskan selama klik kanan tidak ditahan
+	local function bebaskanKursor()
+		local putar = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+		if pelepasKursor then
+			pelepasKursor.Visible = not putar
+		end
+		UserInputService.MouseBehavior = putar and Enum.MouseBehavior.LockCurrentPosition
+			or Enum.MouseBehavior.Default
+		UserInputService.MouseIconEnabled = true
+	end
+
 	local function langkah()
+		bebaskanKursor()
 		local kamera = workspace.CurrentCamera
 		local dasar = kamera.CFrame * CFrame.new(0, -0.3, -1.8)
 		-- perkecil di layar sempit (HP posisi tegak)
@@ -10959,7 +10998,114 @@ end
 		penanda.Position = UDim2.fromScale(0.5 + d.X / jangkauan, 0.5 + d.Z / jangkauan)
 		local arah = r.CFrame.LookVector
 		penanda.Rotation = math.deg(math.atan2(arah.X, -arah.Z))
-		koordinat.Text = string.format("Posisimu:  X %d   Z %d", r.Position.X, r.Position.Z)
+		koordinat.Text = os.clock() < pesanSampai and pesan
+			or string.format("Posisimu:  X %d   Z %d", r.Position.X, r.Position.Z)
+	end
+
+	local function lapor(isi)
+		pesan, pesanSampai = isi, os.clock() + 2.5
+	end
+
+	-- Ubah titik di layar menjadi posisi pada gambar peta (0 sampai 1)
+	local function titikPeta(x, y)
+		if not papan then return nil end
+		-- abaikan klik pada jendela DoyProject
+		if main.Visible then
+			local p, u = main.AbsolutePosition, main.AbsoluteSize
+			if x >= p.X and x <= p.X + u.X and y >= p.Y and y <= p.Y + u.Y then
+				return nil
+			end
+		end
+		local sinar = workspace.CurrentCamera:ScreenPointToRay(x, y)
+		local asal = papan.CFrame:PointToObjectSpace(sinar.Origin)
+		local arah = papan.CFrame:VectorToObjectSpace(sinar.Direction)
+		if math.abs(arah.Z) < 1e-4 then return nil end
+		local t = (papan.Size.Z / 2 - asal.Z) / arah.Z
+		if t < 0 then return nil end
+		local kena = asal + arah * t
+		-- kanvas 480x538, gambar peta mulai di (16, 46)
+		local fx = ((kena.X / papan.Size.X + 0.5) * 480 - 16) / LEBAR
+		local fz = ((0.5 - kena.Y / papan.Size.Y) * 538 - 46) / LEBAR
+		if fx < 0 or fx > 1 or fz < 0 or fz > 1 then return nil end
+		return fx, fz
+	end
+
+	local function teleportKe(fx, fz)
+		local char = player.Character
+		local root = akar()
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not (root and hum and pusat) or hum.Health <= 0 then return end
+		local asal = pusat
+		local x = asal.X + (fx - 0.5) * jangkauan
+		local z = asal.Z + (fz - 0.5) * jangkauan
+		lapor("Teleport...")
+		pcall(function()
+			player:RequestStreamAroundAsync(Vector3.new(x, asal.Y, z), 3)
+		end)
+		if not aktifPeta or not root.Parent then return end
+
+		local abaikan = {}
+		for _, pl in ipairs(Players:GetPlayers()) do
+			if pl.Character then
+				table.insert(abaikan, pl.Character)
+			end
+		end
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local tanah = nil
+		for _ = 1, 40 do
+			params.FilterDescendantsInstances = abaikan
+			local r = workspace:Raycast(Vector3.new(x, asal.Y + 250, z), Vector3.new(0, -900, 0), params)
+			if not r then break end
+			-- barrier tersembunyi (hampir tak terlihat) dilewati
+			local o = r.Instance
+			if o:IsA("Terrain") or (o.CanCollide and o.Transparency < 0.9) then
+				tanah = r.Position
+				break
+			end
+			table.insert(abaikan, r.Instance)
+		end
+		if not tanah then
+			lapor("Tidak ada pijakan di titik itu")
+			return
+		end
+
+		if UI.hentikanTempel then
+			UI.hentikanTempel()
+		end
+		if hum.SeatPart then
+			hum.Sit = false
+			task.wait(0.1)
+		end
+		local naik = math.max(hum.HipHeight + root.Size.Y / 2, 3) + 0.5
+		char:PivotTo(CFrame.new(tanah + Vector3.new(0, naik, 0)) * root.CFrame.Rotation)
+		root.AssemblyLinearVelocity = Vector3.zero
+		lapor(string.format("Teleport ke X %d   Z %d", x, z))
+	end
+
+	-- Klik kiri atau ketukan singkat (bukan geseran) pada peta = teleport
+	local function pasangKlik()
+		local tekan = {}
+		local function sah(input)
+			return input.UserInputType == Enum.UserInputType.MouseButton1
+				or input.UserInputType == Enum.UserInputType.Touch
+		end
+		table.insert(konKlik, UserInputService.InputBegan:Connect(function(input, diproses)
+			if not diproses and sah(input) then
+				tekan[input] = Vector2.new(input.Position.X, input.Position.Y)
+			end
+		end))
+		table.insert(konKlik, UserInputService.InputEnded:Connect(function(input)
+			local awal = tekan[input]
+			tekan[input] = nil
+			if not awal then return end
+			local akhir = Vector2.new(input.Position.X, input.Position.Y)
+			if (akhir - awal).Magnitude > 12 then return end
+			local fx, fz = titikPeta(akhir.X, akhir.Y)
+			if fx then
+				teleportKe(fx, fz)
+			end
+		end))
 	end
 
 	local function matikanPeta()
@@ -10967,6 +11113,15 @@ end
 		aktifPeta = false
 		sesi += 1
 		RunService:UnbindFromRenderStep("DoyPeta")
+		for _, k in ipairs(konKlik) do
+			k:Disconnect()
+		end
+		table.clear(konKlik)
+		if pelepasKursor then
+			pelepasKursor:Destroy()
+			pelepasKursor = nil
+		end
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		if folder then
 			folder:Destroy()
 			folder = nil
@@ -10986,7 +11141,16 @@ end
 		modeAsli, zoomAsli = player.CameraMode, player.CameraMinZoomDistance
 		player.CameraMode = Enum.CameraMode.LockFirstPerson
 		buatPeta()
+		-- tombol "Modal" tak terlihat: membuat Roblox melepas kunci kursor
+		pelepasKursor = Instance.new("TextButton")
+		pelepasKursor.Name = "PelepasKursor"
+		pelepasKursor.Size = UDim2.fromOffset(0, 0)
+		pelepasKursor.BackgroundTransparency = 1
+		pelepasKursor.Text = ""
+		pelepasKursor.Modal = true
+		pelepasKursor.Parent = gui
 		pindai()
+		pasangKlik()
 		RunService:BindToRenderStep("DoyPeta", Enum.RenderPriority.Camera.Value + 2, langkah)
 		return true
 	end
@@ -11008,7 +11172,7 @@ end
 	segar.MouseButton1Click:Connect(function()
 		if aktifPeta then pindai() end
 	end)
-	UI.catatan(seksi, "Panah merah adalah posisi dan arah hadapmu. Bagian atas peta adalah utara.")
+	UI.catatan(seksi, "Panah merah adalah posisi dan arah hadapmu. Bagian atas peta adalah utara. Di PC, kursor bebas digerakkan; tahan klik kanan untuk memutar pandangan. Klik atau ketuk peta untuk teleport ke titik itu.")
 
 	UI.matikanPeta = matikanPeta
 end)()
