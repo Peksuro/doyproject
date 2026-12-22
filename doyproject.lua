@@ -1250,7 +1250,7 @@ do
 		for _, tt in ipairs(tAnimator:GetPlayingAnimationTracks()) do
 			local anim = tt.Animation
 			local id = anim and angkaId(anim.AnimationId)
-			if id and not kecuali[id] and tt.IsPlaying and math.abs(tt.Speed - 0.0137) > 0.0005 and math.abs(tt.Speed - 0.0173) > 0.0005 and not (tt.Speed > 1.99 and (id == "507770453" or id == "128853357")) then
+			if id and not kecuali[id] and tt.IsPlaying and math.abs(tt.Speed - 0.0137) > 0.0005 and math.abs(tt.Speed - 0.0263) > 0.0005 and math.abs(tt.Speed - 0.0173) > 0.0005 and not (tt.Speed > 1.99 and (id == "507770453" or id == "128853357")) then
 				sedangMain[tt] = true
 				local saya = cermin[tt]
 				if not saya then
@@ -10771,11 +10771,17 @@ end
 -- PETA: sudut pandang orang pertama sambil memegang peta
 ----------------------------------------------------------------
 ;(function()
-	local LEBAR, SEL = 448, 112 -- lebar gambar peta (piksel), jumlah titik per sisi (4 px per titik)
+	local LEBAR = 448 -- lebar gambar peta (piksel)
+	local SEL, SEL_LAIN = 112, 48 -- titik per sisi: petamu / peta pemain lain
 	local jangkauan = 600 -- lebar area peta (stud)
-	local aktifPeta, sesi = false, 0
-	local folder, papan, tangan = nil, nil, {}
-	local garis, kanvas, penanda, koordinat, judul = {}, nil, nil, nil, nil
+	local KODE_PETA = 0.0263 -- sinyal "sedang memegang peta"
+	local KODE_SC = 0.0137 -- sinyal pengguna script (sama dengan logo)
+	local aktifPeta, jalan = false, true
+	local papanSaya, papan = nil, nil
+	local daftarPapan = {} -- [Player] = papan peta di tangannya
+	local pengguna, pegang = {}, {}
+	local koneksiPeta = {}
+	local sinyal, pemilikSinyal = nil, nil
 	local pelepasKursor = nil
 	local konKlik = {} -- koneksi klik/ketuk pada peta
 	local pesan, pesanSampai = "", 0
@@ -10785,15 +10791,6 @@ end
 	local function akar()
 		local char = player.Character
 		return char and char:FindFirstChild("HumanoidRootPart")
-	end
-
-	local function bagian(ukuran, warna, transparan)
-		local p = Instance.new("Part")
-		p.Size, p.Color, p.Transparency = ukuran, warna, transparan or 0
-		p.Material = Enum.Material.SmoothPlastic
-		p.Anchored, p.CanCollide, p.CanTouch, p.CanQuery, p.CastShadow = true, false, false, false, false
-		p.Parent = folder
-		return p
 	end
 
 	local function teks(induk, isi, pos, ukuran, besar, warna)
@@ -10837,34 +10834,31 @@ end
 	end
 
 	-- Gambar satu baris: titik bersebelahan yang warnanya sama digabung agar ringan
-	local function gambarGaris(warna, b)
-		for _, f in ipairs(garis[b] or {}) do
+	local function gambarGaris(o, warna, b)
+		for _, f in ipairs(o.garis[b] or {}) do
 			f:Destroy()
 		end
-		garis[b] = {}
-		local ukuran = LEBAR / SEL
+		o.garis[b] = {}
+		local ukuran = LEBAR / o.sel
 		local awal = 1
-		for k = 2, SEL + 1 do
-			if k > SEL or warna[k] ~= warna[awal] then
+		for k = 2, o.sel + 1 do
+			if k > o.sel or warna[k] ~= warna[awal] then
 				local f = Instance.new("Frame")
 				f.Position = UDim2.fromOffset((awal - 1) * ukuran, (b - 1) * ukuran)
-				f.Size = UDim2.fromOffset((k - awal) * ukuran, ukuran)
+				f.Size = UDim2.fromOffset(math.ceil((k - awal) * ukuran), math.ceil(ukuran))
 				f.BorderSizePixel = 0
 				f.BackgroundColor3 = warna[awal]
-				f.Parent = kanvas
-				table.insert(garis[b], f)
+				f.Parent = o.kanvas
+				table.insert(o.garis[b], f)
 				awal = k
 			end
 		end
 	end
 
-	local function pindai()
-		local r = akar()
-		if not r then return end
-		sesi += 1
-		local ini = sesi
-		pusat = r.Position
-		local asal, lebar = pusat, jangkauan
+	local function pindaiPapan(o, posisi, lebar)
+		o.sesi += 1
+		local ini = o.sesi
+		o.pusat, o.lebar = posisi, lebar
 		task.spawn(function()
 			local abaikan = {}
 			for _, pl in ipairs(Players:GetPlayers()) do
@@ -10873,12 +10867,12 @@ end
 				end
 			end
 			local mulai = os.clock()
-			for b = 1, SEL do
+			for b = 1, o.sel do
 				local warna = {}
-				for k = 1, SEL do
-					local x = asal.X + ((k - 0.5) / SEL - 0.5) * lebar
-					local z = asal.Z + ((b - 0.5) / SEL - 0.5) * lebar
-					local c = warnaDi(x, z, asal.Y + 250, abaikan)
+				for k = 1, o.sel do
+					local x = posisi.X + ((k - 0.5) / o.sel - 0.5) * lebar
+					local z = posisi.Z + ((b - 0.5) / o.sel - 0.5) * lebar
+					local c = warnaDi(x, z, posisi.Y + 250, abaikan)
 					-- bulatkan warna supaya titik yang mirip bisa digabung
 					warna[k] = Color3.new(
 						math.floor(c.R * 24 + 0.5) / 24,
@@ -10886,45 +10880,59 @@ end
 						math.floor(c.B * 24 + 0.5) / 24
 					)
 					-- beri jeda agar game tidak patah-patah
-					if os.clock() - mulai > 0.008 then
+					if os.clock() - mulai > 0.006 then
 						task.wait()
-						if ini ~= sesi then return end
+						if ini ~= o.sesi then return end
 						mulai = os.clock()
 					end
 				end
-				gambarGaris(warna, b)
+				if ini ~= o.sesi then return end
+				gambarGaris(o, warna, b)
 			end
 		end)
 	end
 
-	local function buatPeta()
-		folder = Instance.new("Folder")
+	local function pindai()
+		local r = akar()
+		if r and papanSaya then
+			pusat = r.Position
+			pindaiPapan(papanSaya, pusat, jangkauan)
+		end
+	end
+
+	local function buatPapan(milikSaya)
+		local folder = Instance.new("Folder")
 		folder.Name = "DoyProject_Peta"
 		folder.Parent = workspace
 
-		papan = bagian(Vector3.new(1.5, 1.68, 0.02), Color3.new(1, 1, 1), 1)
+		local p = Instance.new("Part")
+		p.Size = Vector3.new(2, 2 * 538 / 480, 0.04)
+		p.Color = Color3.fromRGB(222, 202, 160)
+		p.Material = Enum.Material.SmoothPlastic
+		p.Anchored, p.CanCollide, p.CanTouch, p.CanQuery, p.CastShadow = true, false, false, false, false
+		p.Parent = folder
+
 		local sg = Instance.new("SurfaceGui")
-		sg.Face = Enum.NormalId.Back
+		sg.Face = Enum.NormalId.Back -- menghadap ke pemegangnya
 		sg.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
 		sg.CanvasSize = Vector2.new(480, 538)
-		sg.AlwaysOnTop = true
+		sg.AlwaysOnTop = milikSaya
 		sg.LightInfluence = 0
-		sg.Parent = papan
+		sg.Parent = p
 
 		local kertas = Instance.new("Frame")
 		kertas.Size = UDim2.fromScale(1, 1)
-		kertas.BackgroundColor3 = Color3.fromRGB(222, 202, 160)
+		kertas.BackgroundColor3 = p.Color
 		kertas.BorderSizePixel = 0
 		kertas.Parent = sg
 
-		judul = teks(kertas, "PETA", UDim2.fromOffset(16, 6), UDim2.fromOffset(448, 34), 24)
-		local nama = judul
+		local judul = teks(kertas, "PETA", UDim2.fromOffset(16, 6), UDim2.fromOffset(448, 34), 24)
 		task.spawn(function()
 			local ok, info = pcall(function()
 				return MarketplaceService:GetProductInfo(game.PlaceId)
 			end)
-			if ok and info and nama.Parent then
-				nama.Text = info.Name
+			if ok and info and judul.Parent then
+				judul.Text = info.Name
 			end
 		end)
 
@@ -10936,33 +10944,120 @@ end
 		gambar.BorderColor3 = Color3.fromRGB(100, 70, 40)
 		gambar.ClipsDescendants = true
 		gambar.Parent = kertas
-
-		table.clear(garis)
-		kanvas = gambar
-
 		teks(gambar, "U", UDim2.new(0.5, -15, 0, 2), UDim2.fromOffset(30, 24), 22, Color3.new(1, 1, 1)).ZIndex = 3
-		penanda = teks(gambar, "▲", UDim2.fromOffset(0, 0), UDim2.fromOffset(34, 34), 30, Color3.fromRGB(235, 30, 30))
-		penanda.AnchorPoint = Vector2.new(0.5, 0.5)
-		penanda.TextStrokeTransparency = 0
-		penanda.TextStrokeColor3 = Color3.new(1, 1, 1)
-		penanda.ZIndex = 3
-		koordinat = teks(kertas, "", UDim2.fromOffset(16, 500), UDim2.fromOffset(448, 30), 20)
 
-		-- dua tangan memegang sisi peta, warnanya mengikuti kulit avatar
-		local kulit = Color3.fromRGB(234, 184, 146)
-		local kepala = player.Character and player.Character:FindFirstChild("Head")
-		if kepala then
-			kulit = kepala.Color
-		end
-		table.clear(tangan)
-		for _, sisi in ipairs({ -1, 1 }) do
-			local function tambah(ukuran, off)
-				table.insert(tangan, { p = bagian(ukuran, kulit), cf = off })
+		return {
+			folder = folder, part = p, gui = sg, kanvas = gambar,
+			koordinat = teks(kertas, "", UDim2.fromOffset(16, 500), UDim2.fromOffset(448, 30), 20),
+			sel = milikSaya and SEL or SEL_LAIN,
+			garis = {}, tanda = {}, sesi = 0, pusat = nil, lebar = jangkauan,
+		}
+	end
+
+	local function hapusPapan(o)
+		o.sesi += 1
+		o.folder:Destroy()
+	end
+
+	-- Panah dan DisplayName setiap pengguna script, mengikuti gerak karakternya
+	local function perbaruiTanda(o, pemegang)
+		if not o.pusat then return end
+		for p in pairs(pengguna) do
+			local r = p.Parent and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+			local t = o.tanda[p]
+			if r then
+				if not t then
+					local warna = p == pemegang and Color3.fromRGB(235, 30, 30) or Color3.fromRGB(30, 110, 255)
+					local panah = teks(o.kanvas, "▲", UDim2.fromOffset(0, 0), UDim2.fromOffset(30, 30), 28, warna)
+					local nama = teks(o.kanvas, p.DisplayName, UDim2.fromOffset(0, 0), UDim2.fromOffset(150, 20), 17, Color3.new(1, 1, 1))
+					for _, l in ipairs({ panah, nama }) do
+						l.AnchorPoint = Vector2.new(0.5, 0.5)
+						l.TextStrokeTransparency = 0
+						l.TextStrokeColor3 = Color3.new(0, 0, 0)
+						l.ZIndex = p == pemegang and 5 or 4
+					end
+					t = { panah = panah, nama = nama }
+					o.tanda[p] = t
+				end
+				local d = r.Position - o.pusat
+				-- di luar area peta: ditahan di tepi dan dibuat samar
+				local fx, fz = 0.5 + d.X / o.lebar, 0.5 + d.Z / o.lebar
+				local luar = fx < 0 or fx > 1 or fz < 0 or fz > 1
+				fx, fz = math.clamp(fx, 0.04, 0.96), math.clamp(fz, 0.04, 0.96)
+				t.panah.Position = UDim2.fromScale(fx, fz)
+				t.nama.Position = UDim2.new(fx, 0, fz, fz > 0.9 and -22 or 22)
+				local arah = r.CFrame.LookVector
+				t.panah.Rotation = math.deg(math.atan2(arah.X, -arah.Z))
+				t.panah.TextTransparency = luar and 0.45 or 0
+				t.panah.Visible, t.nama.Visible = true, true
+			elseif t then
+				t.panah.Visible, t.nama.Visible = false, false
 			end
-			tambah(Vector3.new(0.2, 0.28, 0.14), CFrame.new(sisi * 0.85, -0.5, 0))
-			tambah(Vector3.new(0.2, 0.08, 0.08), CFrame.new(sisi * 0.73, -0.42, 0.06))
-			tambah(Vector3.new(0.22, 0.9, 0.2), CFrame.new(sisi * 1.02, -0.98, 0.05) * CFrame.Angles(0, 0, sisi * 0.4))
 		end
+		for p, t in pairs(o.tanda) do
+			if not pengguna[p] then
+				t.panah:Destroy()
+				t.nama:Destroy()
+				o.tanda[p] = nil
+			end
+		end
+	end
+
+	-- Sendi lengan (Motor6D, atau AnimationConstraint pada avatar model baru)
+	local function sendi(char, bagianNama, namaSendi)
+		local b = char:FindFirstChild(bagianNama)
+		local j = b and b:FindFirstChild(namaSendi)
+		if j and (j:IsA("Motor6D") or j:IsA("AnimationConstraint")) then
+			return j
+		end
+	end
+
+	-- Kedua lengan avatar diangkat ke depan seperti memegang peta.
+	-- lepas = true mengembalikan sendi ke posisi normal.
+	local function poseLengan(p, lepas)
+		local char = p.Character
+		if not char then return end
+		local function atur(j, cf)
+			if j then
+				j.Transform = lepas and CFrame.identity or cf
+			end
+		end
+		if char:FindFirstChild("RightUpperArm") then -- R15
+			for _, s in ipairs({ "Right", "Left" }) do
+				local k = s == "Right" and -1 or 1
+				atur(sendi(char, s .. "UpperArm", s .. "Shoulder"),
+					CFrame.Angles(math.rad(60), 0, k * math.rad(4)))
+				atur(sendi(char, s .. "LowerArm", s .. "Elbow"), CFrame.Angles(math.rad(40), 0, 0))
+				atur(sendi(char, s .. "Hand", s .. "Wrist"), CFrame.identity)
+			end
+		else -- R6
+			atur(sendi(char, "Torso", "Right Shoulder"), CFrame.Angles(0, 0, math.rad(80)))
+			atur(sendi(char, "Torso", "Left Shoulder"), CFrame.Angles(0, 0, math.rad(-80)))
+		end
+	end
+
+	-- Tempelkan peta di antara kedua tangan
+	local function tempelPapan(o, p, lebarPeta)
+		local char = p.Character
+		local r = char and char:FindFirstChild("HumanoidRootPart")
+		local kanan = char and (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm"))
+		local kiri = char and (char:FindFirstChild("LeftHand") or char:FindFirstChild("Left Arm"))
+		local head = char and char:FindFirstChild("Head")
+		if not (r and kanan and kiri) then
+			o.gui.Enabled, o.part.Transparency = false, 1
+			return
+		end
+		local function ujung(t)
+			return t.Name:find("Arm") and (t.CFrame * CFrame.new(0, -t.Size.Y / 2, 0)).Position or t.Position
+		end
+		-- ikut tersembunyi jika avatarnya disembunyikan (Hide Avatar)
+		local sembunyi = p ~= player and head ~= nil and head.Transparency >= 1
+		o.gui.Enabled, o.part.Transparency = not sembunyi, sembunyi and 1 or 0
+		local tinggi = lebarPeta * 538 / 480
+		o.part.Size = Vector3.new(lebarPeta, tinggi, 0.04)
+		local tengah = (ujung(kanan) + ujung(kiri)) / 2
+		o.part.CFrame = CFrame.new(tengah) * r.CFrame.Rotation
+			* CFrame.Angles(math.rad(-15), 0, 0) * CFrame.new(0, tinggi * 0.38, 0)
 	end
 
 	-- Orang pertama mengunci kursor di tengah layar; lepaskan selama klik kanan tidak ditahan
@@ -10976,19 +11071,115 @@ end
 		UserInputService.MouseIconEnabled = true
 	end
 
+	local function animatorDari(p)
+		local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+		return hum and hum:FindFirstChildOfClass("Animator"), hum
+	end
+
+	-- Penanda animasi yang ikut tereplikasi ke pengguna lain
+	local function aturSinyal()
+		local animator, hum = animatorDari(player)
+		if aktifPeta and animator then
+			if pemilikSinyal == animator and sinyal and sinyal.IsPlaying then return end
+			local a = Instance.new("Animation")
+			a.AnimationId = hum.RigType == Enum.HumanoidRigType.R15 and "rbxassetid://507770818"
+				or "rbxassetid://129423131"
+			sinyal = animator:LoadAnimation(a)
+			sinyal.Priority = Enum.AnimationPriority.Core
+			sinyal.Looped = true
+			sinyal:Play(0, 0.001, KODE_PETA)
+			pemilikSinyal = animator
+		elseif sinyal then
+			sinyal:Stop(0)
+			sinyal, pemilikSinyal = nil, nil
+		end
+	end
+
+	-- Cari siapa saja pengguna script dan siapa yang sedang memegang peta
+	local function periksa()
+		local baruPengguna, baruPegang = { [player] = true }, {}
+		for _, p in ipairs(Players:GetPlayers()) do
+			local animator = p ~= player and animatorDari(p)
+			if animator then
+				for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+					if math.abs(t.Speed - KODE_SC) < 0.0005 then
+						baruPengguna[p] = true
+					elseif math.abs(t.Speed - KODE_PETA) < 0.0005 then
+						baruPengguna[p], baruPegang[p] = true, true
+					end
+				end
+			end
+		end
+		for p in pairs(pegang) do
+			if not baruPegang[p] then
+				poseLengan(p, true)
+			end
+		end
+		pengguna, pegang = baruPengguna, baruPegang
+
+		-- peta pemain lain hanya dibuat jika jaraknya dekat
+		local saya = akar()
+		for p, o in pairs(daftarPapan) do
+			local r = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+			if not (pegang[p] and r and saya and (r.Position - saya.Position).Magnitude < 80) then
+				hapusPapan(o)
+				daftarPapan[p] = nil
+			end
+		end
+		for p in pairs(pegang) do
+			local r = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+			if r and saya and (r.Position - saya.Position).Magnitude < 80 then
+				local o = daftarPapan[p]
+				if not o then
+					o = buatPapan(false)
+					daftarPapan[p] = o
+				end
+				local d = o.pusat and (r.Position - o.pusat)
+				if not d or math.abs(d.X) > o.lebar * 0.4 or math.abs(d.Z) > o.lebar * 0.4 then
+					pindaiPapan(o, r.Position, 600)
+				end
+			end
+		end
+	end
+
+	-- pose diulang tiap frame setelah animasi agar tidak tertimpa
+	table.insert(koneksiPeta, RunService.Stepped:Connect(function()
+		for p in pairs(pegang) do
+			pcall(poseLengan, p)
+		end
+		if aktifPeta then
+			pcall(poseLengan, player)
+		end
+	end))
+
+	table.insert(koneksiPeta, RunService.RenderStepped:Connect(function()
+		for p, o in pairs(daftarPapan) do
+			tempelPapan(o, p, 2)
+			perbaruiTanda(o, p)
+		end
+	end))
+
+	task.spawn(function()
+		while jalan do
+			pcall(aturSinyal)
+			pcall(periksa)
+			task.wait(0.4)
+		end
+	end)
+
 	local function langkah()
 		bebaskanKursor()
-		local kamera = workspace.CurrentCamera
-		local dasar = kamera.CFrame * CFrame.new(0, -0.3, -1.8)
-		-- perkecil di layar sempit (HP posisi tegak)
-		local layar = kamera.ViewportSize
-		if layar.X < layar.Y then
-			dasar = kamera.CFrame * CFrame.new(0, -0.3, -3)
+		local char = player.Character
+		if not char or not papanSaya then return end
+		-- orang pertama menyembunyikan badan sendiri: tampilkan lagi lengannya
+		for _, b in ipairs(char:GetChildren()) do
+			if b:IsA("BasePart") and (b.Name:find("Arm") or b.Name:find("Hand")) then
+				b.LocalTransparencyModifier = 0
+			end
 		end
-		papan.CFrame = dasar
-		for _, t in ipairs(tangan) do
-			t.p.CFrame = dasar * t.cf
-		end
+		-- peta diperkecil di layar sempit (HP posisi tegak)
+		local layar = workspace.CurrentCamera.ViewportSize
+		tempelPapan(papanSaya, player, layar.X < layar.Y and 1.3 or 2)
 
 		local r = akar()
 		if not r or not pusat then return end
@@ -10996,12 +11187,9 @@ end
 		-- mendekati tepi peta: gambar ulang di posisi baru
 		if math.abs(d.X) > jangkauan * 0.4 or math.abs(d.Z) > jangkauan * 0.4 then
 			pindai()
-			d = Vector3.zero
 		end
-		penanda.Position = UDim2.fromScale(0.5 + d.X / jangkauan, 0.5 + d.Z / jangkauan)
-		local arah = r.CFrame.LookVector
-		penanda.Rotation = math.deg(math.atan2(arah.X, -arah.Z))
-		koordinat.Text = os.clock() < pesanSampai and pesan
+		perbaruiTanda(papanSaya, player)
+		papanSaya.koordinat.Text = os.clock() < pesanSampai and pesan
 			or string.format("Posisimu:  X %d   Z %d", r.Position.X, r.Position.Z)
 	end
 
@@ -11114,7 +11302,6 @@ end
 	local function matikanPeta()
 		if not aktifPeta then return end
 		aktifPeta = false
-		sesi += 1
 		RunService:UnbindFromRenderStep("DoyPeta")
 		for _, k in ipairs(konKlik) do
 			k:Disconnect()
@@ -11125,10 +11312,12 @@ end
 			pelepasKursor = nil
 		end
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-		if folder then
-			folder:Destroy()
-			folder = nil
+		if papanSaya then
+			hapusPapan(papanSaya)
+			papanSaya, papan = nil, nil
 		end
+		pcall(poseLengan, player, true)
+		pcall(aturSinyal)
 		player.CameraMode = modeAsli
 		-- dorong kamera keluar lagi ke orang ketiga
 		player.CameraMinZoomDistance = math.min(12, player.CameraMaxZoomDistance)
@@ -11143,7 +11332,9 @@ end
 		aktifPeta = true
 		modeAsli, zoomAsli = player.CameraMode, player.CameraMinZoomDistance
 		player.CameraMode = Enum.CameraMode.LockFirstPerson
-		buatPeta()
+		papanSaya = buatPapan(true)
+		papan = papanSaya.part
+		aturSinyal()
 		-- tombol "Modal" tak terlihat: membuat Roblox melepas kunci kursor
 		pelepasKursor = Instance.new("TextButton")
 		pelepasKursor.Name = "PelepasKursor"
@@ -11175,9 +11366,26 @@ end
 	segar.MouseButton1Click:Connect(function()
 		if aktifPeta then pindai() end
 	end)
-	UI.catatan(seksi, "Panah merah adalah posisi dan arah hadapmu. Bagian atas peta adalah utara. Di PC, kursor bebas digerakkan; tahan klik kanan untuk memutar pandangan. Klik atau ketuk peta untuk teleport ke titik itu.")
+	UI.catatan(seksi, "Panah merah adalah kamu, panah biru pengguna script lain. Peta di tanganmu juga terlihat oleh sesama pengguna script. Bagian atas peta adalah utara. Di PC, kursor bebas digerakkan; tahan klik kanan untuk memutar pandangan. Klik atau ketuk peta untuk teleport ke titik itu.")
 
 	UI.matikanPeta = matikanPeta
+
+	function UI.bersihkanPeta()
+		matikanPeta()
+		jalan = false
+		for _, k in ipairs(koneksiPeta) do
+			k:Disconnect()
+		end
+		table.clear(koneksiPeta)
+		for p in pairs(pegang) do
+			pcall(poseLengan, p, true)
+		end
+		table.clear(pegang)
+		for _, o in pairs(daftarPapan) do
+			hapusPapan(o)
+		end
+		table.clear(daftarPapan)
+	end
 end)()
 
 ----------------------------------------------------------------
@@ -11380,7 +11588,7 @@ local function cleanup()
 	UI.bersihkanMinta()
 	UI.bersihkanEkstra()
 	pcall(UI.resetGerak)
-	pcall(UI.matikanPeta)
+	pcall(UI.bersihkanPeta)
 	pcall(UI.bersihkanHide)
 	pcall(UI.matikanFly)
 	pcall(UI.matikanNoclip)
