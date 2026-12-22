@@ -4828,6 +4828,133 @@ do
 	PRESET.aurora.bloom = {Intensity = 0.55, Size = 30, Threshold = 1.1}
 end
 
+-- ===== TEMA TROPIS SENJA (gaya GTA 6) UNTUK SELURUH MAP =====
+do
+	PRESET.vice = {
+		nama = "Tropis Neon (gaya GTA 6)",
+		light = {
+			ClockTime = 17.4, Brightness = 2.6, ExposureCompensation = 0,
+			Ambient = rgb(95, 85, 120), OutdoorAmbient = rgb(150, 125, 140),
+			ColorShift_Top = rgb(255, 190, 140), ColorShift_Bottom = rgb(110, 110, 190),
+			EnvironmentDiffuseScale = 1, EnvironmentSpecularScale = 1,
+			GlobalShadows = true, ShadowSoftness = 0.15, FogStart = 200, FogEnd = 3000,
+		},
+		atmos = {Density = 0.26, Offset = 0.25, Color = rgb(255, 196, 180), Decay = rgb(150, 105, 190), Glare = 0.45, Haze = 1.5},
+		cc = {TintColor = rgb(255, 236, 228), Saturation = 0.22, Contrast = 0.15, Brightness = 0},
+		bloom = {Intensity = 0.4, Size = 28, Threshold = 1.35},
+		rays = {Intensity = 0.09, Spread = 0.8},
+		sky = {SunAngularSize = 14, CelestialBodiesShown = true, StarCount = 500},
+		dunia = "vice",
+	}
+
+	local function palem(pos)
+		local m = Instance.new("Model")
+		m.Name = "Palm"
+		local tinggi = rand(14, 22)
+		local miring = CFrame.new(pos) * CFrame.Angles(0, rand(0, 6.28), 0)
+		local titik = pos - Vector3.new(0, 0.5, 0)
+		for i = 1, 5 do
+			local berikut = (miring * CFrame.new((i / 5) ^ 2 * 3, tinggi * i / 5, 0)).Position
+			local d = 1.5 - i * 0.12
+			P(m, Vector3.new(d, d, (berikut - titik).Magnitude + 0.2), CFrame.lookAt((titik + berikut) / 2, berikut),
+				rgb(125, 95, 68), MAT.Wood)
+			titik = berikut
+		end
+		for i = 1, 8 do
+			local arah = CFrame.new(titik) * CFrame.Angles(0, i * math.pi / 4, 0) * CFrame.Angles(0.15, 0, 0)
+			local hijau = rgb(45, 125, 65):Lerp(rgb(85, 155, 70), math.random())
+			P(m, Vector3.new(2.2, 0.15, 4.5), arah * CFrame.new(0, 0, -2.2), hijau, MAT.Grass)
+			P(m, Vector3.new(1.4, 0.15, 4), arah * CFrame.new(0, 0, -4.4) * CFrame.Angles(-0.55, 0, 0) * CFrame.new(0, 0, -1.8),
+				hijau, MAT.Grass)
+		end
+		-- sebagian palem diberi cincin neon
+		if math.random() < 0.3 then
+			local warna = math.random() < 0.5 and rgb(255, 70, 170) or rgb(60, 220, 255)
+			P(m, Vector3.new(0.25, 2, 2), CFrame.new(pos + Vector3.new(0, 1.2, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+				warna, MAT.Neon, {Shape = Enum.PartType.Cylinder, CastShadow = false})
+		end
+		m.Parent = folderDunia
+	end
+
+	local bangunLama = bangunDunia
+	bangunDunia = function(kunci)
+		if kunci ~= "vice" then return bangunLama(kunci) end
+		hapusDunia()
+		folderDunia = buatFolder("DoyProject_World")
+		local folder, asal = folderDunia, ambilAnchor()
+
+		-- Batas map dari part yang sudah dimuat (maks. 3000 stud dari posisimu)
+		local x1, x2, z1, z2, atas = -600, 600, -600, 600, 60
+		for _, o in ipairs(workspace:GetDescendants()) do
+			if o:IsA("BasePart") and not o:IsA("Terrain") and o.Anchored and o.Transparency < 1 then
+				local d = o.Position - asal
+				if math.abs(d.X) < 3000 and math.abs(d.Z) < 3000 and math.abs(d.Y) < 500 then
+					x1, x2 = math.min(x1, d.X), math.max(x2, d.X)
+					z1, z2 = math.min(z1, d.Z), math.max(z2, d.Z)
+					atas = math.max(atas, d.Y + o.Size.Y / 2 + 20)
+				end
+			end
+		end
+
+		local jarak = math.max(45, math.sqrt((x2 - x1) * (z2 - z1) / (350 * kualitas)))
+		local sel = {}
+		for x = x1, x2, jarak do
+			for z = z1, z2, jarak do
+				table.insert(sel, {x = x, z = z})
+			end
+		end
+		table.sort(sel, function(a, b) return a.x * a.x + a.z * a.z < b.x * b.x + b.z * b.z end)
+
+		-- Ditanam bertahap dari yang terdekat agar tidak lag
+		task.spawn(function()
+			for i, s in ipairs(sel) do
+				if folderDunia ~= folder then return end
+				local pos = tanah(asal.X + s.x + rand(-12, 12), asal.Z + s.z + rand(-12, 12), asal.Y + atas, atas + 600)
+				if pos then palem(pos) end
+				if i % 8 == 0 then task.wait() end
+			end
+		end)
+	end
+
+	-- Kilap jalan dan kaca di seluruh map
+	local KILAP = {[MAT.Asphalt] = 0.08, [MAT.Concrete] = 0.04, [MAT.Pavement] = 0.06,
+		[MAT.Glass] = 0.25, [MAT.Metal] = 0.15, [MAT.Marble] = 0.12}
+	local asliKilap = {}
+	local function pulihKilap()
+		for o, nilai in pairs(asliKilap) do
+			pcall(function() o.Reflectance = nilai end)
+		end
+		asliKilap = {}
+	end
+
+	local presetSebelum = terapkanPreset
+	terapkanPreset = function(kunci)
+		pulihKilap()
+		presetSebelum(kunci)
+		if kunci ~= "vice" then return end
+		for _, o in ipairs(workspace:GetDescendants()) do
+			if o:IsA("BasePart") and not o:IsA("Terrain") and KILAP[o.Material] then
+				asliKilap[o] = o.Reflectance
+				o.Reflectance = math.max(o.Reflectance, KILAP[o.Material])
+			end
+		end
+	end
+
+	local bersihSebelum = cleanupVisualEffects
+	cleanupVisualEffects = function()
+		pulihKilap()
+		bersihSebelum()
+	end
+
+	local b = UI.tombol(barisPreset, "Vice Tropis", rgb(220, 70, 140), 0, 34)
+	b.LayoutOrder = 8
+	b.TextSize = 12
+	b.MouseButton1Click:Connect(function()
+		anchor = nil
+		terapkanPreset("vice")
+	end)
+end
+		
 end)()
 
 -- TENTANG: identitas script dan ringkasan modul.
