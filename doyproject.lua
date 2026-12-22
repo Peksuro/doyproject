@@ -2485,6 +2485,7 @@ local NAV = {
 	{ key = "pengaturan", teks = "⚙   Pengaturan" },
 	{ key = "movement", teks = "➤   Movement" },
 	{ key = "gerobak", teks = "🛒  Gerobak" },
+	{ key = "peta", teks = "⌖   Peta" },
 	{ key = "pengguna", teks = "☺   Pengguna SC" },
 	{ key = "alat", teks = "🌐   Server" },
 }
@@ -2873,6 +2874,7 @@ HAL.emote = halamanBebas()
 HAL.animasi = halamanBebas()
 HAL.movement = halamanBebas()
 HAL.gerobak = halamanGulir()
+HAL.peta = halamanGulir()
 if WL.owner then
 	HAL.owner = halamanGulir()
 	HAL.whitelist = halamanGulir()
@@ -8227,6 +8229,7 @@ local JUDUL = {
 	animasi = "Cari dan terapkan paket animasi karakter",
 	movement = "Teleport, spectator, sync emote, dan kamera",
 	gerobak = "Cari, duduk, dan kendalikan grobak",
+	peta = "Pegang peta dan lihat lokasimu",
 	owner = "Tarik pemain dan pedang (khusus owner)",
 	whitelist = "Kelola pengguna yang diizinkan (khusus owner)",
 }
@@ -10761,6 +10764,255 @@ do
 	end
 end
 
+----------------------------------------------------------------
+-- PETA: sudut pandang orang pertama sambil memegang peta
+----------------------------------------------------------------
+;(function()
+	local SEL, LEBAR = 56, 448 -- jumlah kotak per sisi, lebar gambar peta (piksel)
+	local jangkauan = 600 -- lebar area peta (stud)
+	local aktifPeta, sesi = false, 0
+	local folder, papan, tangan = nil, nil, {}
+	local kotak, penanda, koordinat, judul = {}, nil, nil, nil
+	local pusat = nil
+	local modeAsli, zoomAsli = nil, nil
+
+	local function akar()
+		local char = player.Character
+		return char and char:FindFirstChild("HumanoidRootPart")
+	end
+
+	local function bagian(ukuran, warna, transparan)
+		local p = Instance.new("Part")
+		p.Size, p.Color, p.Transparency = ukuran, warna, transparan or 0
+		p.Material = Enum.Material.SmoothPlastic
+		p.Anchored, p.CanCollide, p.CanTouch, p.CanQuery, p.CastShadow = true, false, false, false, false
+		p.Parent = folder
+		return p
+	end
+
+	local function teks(induk, isi, pos, ukuran, besar, warna)
+		local l = Instance.new("TextLabel")
+		l.BackgroundTransparency = 1
+		l.Text, l.Position, l.Size = isi, pos, ukuran
+		l.TextColor3, l.TextSize, l.Font = warna or Color3.fromRGB(70, 45, 25), besar, Enum.Font.GothamBold
+		l.TextTruncate = Enum.TextTruncate.AtEnd
+		l.Parent = induk
+		return l
+	end
+
+	-- Warna permukaan tanah di satu titik, dibaca dari map yang sedang dimainkan
+	local function warnaDi(x, z, atas, abaikan)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local daftar = table.clone(abaikan)
+		for _ = 1, 4 do
+			params.FilterDescendantsInstances = daftar
+			local r = workspace:Raycast(Vector3.new(x, atas, z), Vector3.new(0, -900, 0), params)
+			if not r then break end
+			local o = r.Instance
+			local warna
+			if o:IsA("Terrain") then
+				if r.Material == Enum.Material.Water then
+					warna = o.WaterColor
+				else
+					warna = o:GetMaterialColor(r.Material)
+				end
+			elseif o.Transparency < 0.6 then
+				warna = o.Color
+			end
+			if warna then
+				-- makin tinggi makin terang agar bangunan dan bukit terlihat
+				local tinggi = math.clamp((r.Position.Y - (atas - 250)) / 120, -0.3, 0.3)
+				return warna:Lerp(tinggi > 0 and Color3.new(1, 1, 1) or Color3.new(0, 0, 0), math.abs(tinggi))
+			end
+			table.insert(daftar, o)
+		end
+		return Color3.fromRGB(196, 176, 135) -- kosong: warna kertas
+	end
+
+	local function pindai()
+		local r = akar()
+		if not r then return end
+		sesi += 1
+		local ini = sesi
+		pusat = r.Position
+		local asal, lebar = pusat, jangkauan
+		task.spawn(function()
+			local abaikan = {}
+			for _, pl in ipairs(Players:GetPlayers()) do
+				if pl.Character then
+					table.insert(abaikan, pl.Character)
+				end
+			end
+			for baris = 1, SEL do
+				for kolom = 1, SEL do
+					if ini ~= sesi then return end
+					local x = asal.X + ((kolom - 0.5) / SEL - 0.5) * lebar
+					local z = asal.Z + ((baris - 0.5) / SEL - 0.5) * lebar
+					kotak[(baris - 1) * SEL + kolom].BackgroundColor3 = warnaDi(x, z, asal.Y + 250, abaikan)
+				end
+				if baris % 4 == 0 then task.wait() end
+			end
+		end)
+	end
+
+	local function buatPeta()
+		folder = Instance.new("Folder")
+		folder.Name = "DoyProject_Peta"
+		folder.Parent = workspace
+
+		papan = bagian(Vector3.new(1.5, 1.68, 0.02), Color3.new(1, 1, 1), 1)
+		local sg = Instance.new("SurfaceGui")
+		sg.Face = Enum.NormalId.Back
+		sg.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		sg.CanvasSize = Vector2.new(480, 538)
+		sg.AlwaysOnTop = true
+		sg.LightInfluence = 0
+		sg.Parent = papan
+
+		local kertas = Instance.new("Frame")
+		kertas.Size = UDim2.fromScale(1, 1)
+		kertas.BackgroundColor3 = Color3.fromRGB(222, 202, 160)
+		kertas.BorderSizePixel = 0
+		kertas.Parent = sg
+
+		judul = teks(kertas, "PETA", UDim2.fromOffset(16, 6), UDim2.fromOffset(448, 34), 24)
+		local nama = judul
+		task.spawn(function()
+			local ok, info = pcall(function()
+				return MarketplaceService:GetProductInfo(game.PlaceId)
+			end)
+			if ok and info and nama.Parent then
+				nama.Text = info.Name
+			end
+		end)
+
+		local gambar = Instance.new("Frame")
+		gambar.Position = UDim2.fromOffset(16, 46)
+		gambar.Size = UDim2.fromOffset(LEBAR, LEBAR)
+		gambar.BackgroundColor3 = Color3.fromRGB(196, 176, 135)
+		gambar.BorderSizePixel = 3
+		gambar.BorderColor3 = Color3.fromRGB(100, 70, 40)
+		gambar.ClipsDescendants = true
+		gambar.Parent = kertas
+
+		table.clear(kotak)
+		local u = LEBAR / SEL
+		for baris = 1, SEL do
+			for kolom = 1, SEL do
+				local f = Instance.new("Frame")
+				f.Position = UDim2.fromOffset((kolom - 1) * u, (baris - 1) * u)
+				f.Size = UDim2.fromOffset(u, u)
+				f.BorderSizePixel = 0
+				f.BackgroundColor3 = Color3.fromRGB(196, 176, 135)
+				f.Parent = gambar
+				kotak[(baris - 1) * SEL + kolom] = f
+			end
+		end
+
+		teks(gambar, "U", UDim2.new(0.5, -15, 0, 2), UDim2.fromOffset(30, 24), 22, Color3.new(1, 1, 1))
+		penanda = teks(gambar, "▲", UDim2.fromOffset(0, 0), UDim2.fromOffset(34, 34), 30, Color3.fromRGB(235, 30, 30))
+		penanda.AnchorPoint = Vector2.new(0.5, 0.5)
+		penanda.TextStrokeTransparency = 0
+		penanda.TextStrokeColor3 = Color3.new(1, 1, 1)
+		penanda.ZIndex = 3
+		koordinat = teks(kertas, "", UDim2.fromOffset(16, 500), UDim2.fromOffset(448, 30), 20)
+
+		-- dua tangan memegang sisi peta, warnanya mengikuti kulit avatar
+		local kulit = Color3.fromRGB(234, 184, 146)
+		local kepala = player.Character and player.Character:FindFirstChild("Head")
+		if kepala then
+			kulit = kepala.Color
+		end
+		table.clear(tangan)
+		for _, sisi in ipairs({ -1, 1 }) do
+			local function tambah(ukuran, off)
+				table.insert(tangan, { p = bagian(ukuran, kulit), cf = off })
+			end
+			tambah(Vector3.new(0.2, 0.28, 0.14), CFrame.new(sisi * 0.85, -0.5, 0))
+			tambah(Vector3.new(0.2, 0.08, 0.08), CFrame.new(sisi * 0.73, -0.42, 0.06))
+			tambah(Vector3.new(0.22, 0.9, 0.2), CFrame.new(sisi * 1.02, -0.98, 0.05) * CFrame.Angles(0, 0, sisi * 0.4))
+		end
+	end
+
+	local function langkah()
+		local kamera = workspace.CurrentCamera
+		local dasar = kamera.CFrame * CFrame.new(0, -0.3, -1.8)
+		-- perkecil di layar sempit (HP posisi tegak)
+		local layar = kamera.ViewportSize
+		if layar.X < layar.Y then
+			dasar = kamera.CFrame * CFrame.new(0, -0.3, -3)
+		end
+		papan.CFrame = dasar
+		for _, t in ipairs(tangan) do
+			t.p.CFrame = dasar * t.cf
+		end
+
+		local r = akar()
+		if not r or not pusat then return end
+		local d = r.Position - pusat
+		-- mendekati tepi peta: gambar ulang di posisi baru
+		if math.abs(d.X) > jangkauan * 0.4 or math.abs(d.Z) > jangkauan * 0.4 then
+			pindai()
+			d = Vector3.zero
+		end
+		penanda.Position = UDim2.fromScale(0.5 + d.X / jangkauan, 0.5 + d.Z / jangkauan)
+		local arah = r.CFrame.LookVector
+		penanda.Rotation = math.deg(math.atan2(arah.X, -arah.Z))
+		koordinat.Text = string.format("Posisimu:  X %d   Z %d", r.Position.X, r.Position.Z)
+	end
+
+	local function matikanPeta()
+		if not aktifPeta then return end
+		aktifPeta = false
+		sesi += 1
+		RunService:UnbindFromRenderStep("DoyPeta")
+		if folder then
+			folder:Destroy()
+			folder = nil
+		end
+		player.CameraMode = modeAsli
+		-- dorong kamera keluar lagi ke orang ketiga
+		player.CameraMinZoomDistance = math.min(12, player.CameraMaxZoomDistance)
+		task.delay(0.2, function()
+			player.CameraMinZoomDistance = zoomAsli
+		end)
+	end
+
+	local function nyalakanPeta()
+		if aktifPeta then return end
+		if not akar() then return false end
+		aktifPeta = true
+		modeAsli, zoomAsli = player.CameraMode, player.CameraMinZoomDistance
+		player.CameraMode = Enum.CameraMode.LockFirstPerson
+		buatPeta()
+		pindai()
+		RunService:BindToRenderStep("DoyPeta", Enum.RenderPriority.Camera.Value + 2, langkah)
+		return true
+	end
+
+	local seksi = UI.seksi(HAL.peta, "Peta")
+	UI.switch(seksi, "Pegang peta", false, function(nyala)
+		if nyala then
+			return nyalakanPeta()
+		end
+		matikanPeta()
+	end, C.hijau)
+	UI.barisGeser(seksi, "Luas Area Peta", jangkauan, 200, 1500, "stud", function(v)
+		jangkauan = v
+		if aktifPeta then pindai() end
+	end)
+	local segar = UI.tombol(seksi, "Gambar Ulang Peta", C.aksen)
+	segar.Size = UDim2.new(1, 0, 0, 32)
+	UI.tambah(seksi, segar)
+	segar.MouseButton1Click:Connect(function()
+		if aktifPeta then pindai() end
+	end)
+	UI.catatan(seksi, "Panah merah adalah posisi dan arah hadapmu. Bagian atas peta adalah utara.")
+
+	UI.matikanPeta = matikanPeta
+end)()
+
 -- Cleanup total (tombol X atau eksekusi ulang)
 local function cleanup()
 	aktif = false
@@ -10772,6 +11024,7 @@ local function cleanup()
 	UI.bersihkanMinta()
 	UI.bersihkanEkstra()
 	pcall(UI.resetGerak)
+	pcall(UI.matikanPeta)
 	pcall(UI.matikanFly)
 	pcall(UI.matikanNoclip)
 	matikanWaypoint()
