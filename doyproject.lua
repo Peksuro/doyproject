@@ -46,6 +46,9 @@ local WL = {
 	},
 	-- Opsional: link "raw" berisi satu username per baris (mis. GitHub Gist)
 	URL = "https://gist.githubusercontent.com/Peksuro/9148360bec325721372d2de247b9771b/raw/whitelist.txt",
+	API = "https://api.github.com/gists/9148360bec325721372d2de247b9771b",
+	NAMA_FILE = "whitelist.txt",
+	FILE_TOKEN = "doyproject_token.txt", -- hanya ada di perangkat owner
 	FILE = "doyproject_whitelist.txt",
 	daftar = {},
 }
@@ -61,27 +64,92 @@ do
 
 	WL.owner = string.lower(player.Name) == string.lower(WL.OWNER)
 
-	-- owner memakai salinan lokal yang diedit lewat menu (jika sudah ada)
-	local tersimpan
-	if WL.owner and readfile then
-		local ok, teks = pcall(readfile, WL.FILE)
-		if ok then
-			tersimpan = teks
+	isi(table.concat(WL.TETAP, "\n"))
+	local ok, teks = pcall(function()
+		return game:HttpGet(WL.URL .. "?t=" .. os.time())
+	end)
+	if ok then
+		isi(teks)
+	elseif WL.owner and readfile then
+		local ada, lokal = pcall(readfile, WL.FILE)
+		if ada then
+			isi(lokal)
 		end
 	end
 
-	if tersimpan then
-		isi(tersimpan)
-	else
-		isi(table.concat(WL.TETAP, "\n"))
-		if WL.URL ~= "" then
-			local ok, teks = pcall(function()
-				return game:HttpGet(WL.URL)
-			end)
-			if ok then
-				isi(teks)
-			end
+	if WL.owner and readfile then
+		local ada, token = pcall(readfile, WL.FILE_TOKEN)
+		if ada then
+			WL.token = (string.gsub(token, "%s", ""))
 		end
+	end
+
+	-- Ambil isi gist terbaru, terapkan satu perubahan, lalu simpan.
+	-- nama = nil berarti hanya memuat daftar. Mengembalikan berhasil, pesan.
+	function WL.sinkron(nama, tambah)
+		local req = (syn and syn.request) or request or http_request or (http and http.request)
+		if not req then
+			return false, "executor tidak mendukung request()"
+		end
+		if not WL.token or WL.token == "" then
+			return false, "token GitHub belum diisi"
+		end
+
+		local function kirim(metode, body)
+			local ok, res = pcall(req, {
+				Url = WL.API,
+				Method = metode,
+				Headers = {
+					["Authorization"] = "Bearer " .. WL.token,
+					["Accept"] = "application/vnd.github+json",
+					["Content-Type"] = "application/json",
+					["User-Agent"] = "DoyProject",
+				},
+				Body = body,
+			})
+			if not ok or type(res) ~= "table" then
+				return nil, "koneksi gagal"
+			end
+			if res.StatusCode ~= 200 then
+				return nil, "HTTP " .. tostring(res.StatusCode)
+			end
+			return res.Body
+		end
+
+		local body, err = kirim("GET")
+		if not body then
+			return false, err
+		end
+		local sah, data = pcall(function()
+			return HttpService:JSONDecode(body)
+		end)
+		local file = sah and data.files and data.files[WL.NAMA_FILE]
+		if not file or file.truncated then
+			return false, "file " .. WL.NAMA_FILE .. " tidak terbaca"
+		end
+
+		local lama = WL.daftar
+		WL.daftar = {}
+		isi(file.content)
+		if not nama then
+			return true
+		end
+		WL.daftar[nama] = tambah or nil
+		WL.daftar[string.lower(WL.OWNER)] = true
+
+		local semua = {}
+		for n in pairs(WL.daftar) do
+			table.insert(semua, n)
+		end
+		table.sort(semua)
+		local hasil, gagal = kirim("PATCH", HttpService:JSONEncode({
+			files = { [WL.NAMA_FILE] = { content = table.concat(semua, "\n") } },
+		}))
+		if not hasil then
+			WL.daftar = lama
+			return false, gagal
+		end
+		return true
 	end
 
 	if not WL.owner and not WL.daftar[string.lower(player.Name)] then
@@ -6581,6 +6649,30 @@ if WL.owner then
 			end
 		end
 
+		local sibuk = false
+		local segarkan
+
+		local function ubah(nama, tambah)
+			if sibuk then
+				status.Text = "Tunggu, masih menyimpan..."
+				return
+			end
+			sibuk = true
+			status.Text = "Menyimpan ke GitHub..."
+			local ok, pesan = WL.sinkron(nama, tambah)
+			sibuk = false
+			local aksi = nama .. (tambah and " ditambahkan" or " dihapus")
+			if ok then
+				status.Text = aksi .. " dan tersimpan di GitHub."
+			else
+				-- tetap tampil di perangkat ini, tetapi belum berlaku bagi orang lain
+				WL.daftar[nama] = tambah or nil
+				status.Text = aksi .. " di perangkat ini saja. GitHub gagal: " .. tostring(pesan)
+			end
+			simpan()
+			segarkan()
+		end
+
 		local function tombol(induk, teks, warna, onKlik)
 			local b = UI.tombol(induk, teks, warna, 80, 34)
 			b.Size = UDim2.new(1, 0, 0, 34)
@@ -6589,17 +6681,14 @@ if WL.owner then
 			return b
 		end
 
-		local function segarkan()
+		function segarkan()
 			for _, b in ipairs(baris) do
 				b:Destroy()
 			end
 			table.clear(baris)
 			for _, nama in ipairs(urut()) do
 				table.insert(baris, tombol(kartu, nama .. "  •  hapus", C.input, function()
-					WL.daftar[nama] = nil
-					status.Text = nama .. " dihapus."
-					simpan()
-					segarkan()
+					ubah(nama, false)
 				end))
 			end
 		end
@@ -6610,11 +6699,8 @@ if WL.owner then
 				status.Text = "Username tidak valid."
 				return
 			end
-			WL.daftar[nama] = true
 			box.Text = ""
-			status.Text = nama .. " ditambahkan."
-			simpan()
-			segarkan()
+			ubah(nama, true)
 		end)
 
 		tombol(form, "Salin daftar", C.input, function()
@@ -6627,7 +6713,34 @@ if WL.owner then
 			end
 		end)
 
+		local boxToken = UI.barisInput(form, "Token GitHub", "", "tempel sekali")
+		tombol(form, "Simpan token", C.input, function()
+			local token = (string.gsub(boxToken.Text, "%s", ""))
+			boxToken.Text = ""
+			if token == "" then
+				status.Text = "Token kosong."
+				return
+			end
+			WL.token = token
+			local ok, pesan = WL.sinkron()
+			if not ok then
+				status.Text = "Token gagal dipakai: " .. tostring(pesan)
+				return
+			end
+			local tersimpan = writefile and pcall(writefile, WL.FILE_TOKEN, token)
+			status.Text = tersimpan and "Token tersimpan. GitHub terhubung."
+				or "GitHub terhubung, tetapi token tidak bisa disimpan."
+			segarkan()
+		end)
+
 		segarkan()
+		if WL.token then
+			task.spawn(function()
+				if WL.sinkron() then
+					segarkan()
+				end
+			end)
+		end
 	end)()
 end
 
