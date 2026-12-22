@@ -3775,77 +3775,50 @@ end
 
 	----------------------------------------------------------------
 	-- Kecepatan lari & tinggi lompatan
+	-- Mengikuti pola slider pada tab Gerobak: perubahan langsung diterapkan.
 	----------------------------------------------------------------
 	do
-		local f = halaman.movement
-		local info = UI.info(f, "Geser slider untuk mengatur nilai, lalu tekan Terapkan.")
-
+		local f = UI.seksi(halaman.movement, "Kecepatan & Lompatan")
 		local kecepatanLari = 16
 		local tinggiLompat = 50
 
-		local function humanoidSekarang()
-			local char = player.Character
-			return char and char:FindFirstChildOfClass("Humanoid")
-		end
-
-		local sliderLari = UI.barisGeser(f, "Kecepatan Lari", kecepatanLari, 0, 100, "stud/dtk", function(v)
-			kecepatanLari = v
-		end)
-
-		local sliderLompat = UI.barisGeser(f, "Tinggi Lompatan", tinggiLompat, 0, 100, nil, function(v)
-			tinggiLompat = v
-		end)
-
-		local function terapkan()
-			local hum = humanoidSekarang()
-			if not hum then
-				info.Text = "Karakter belum tersedia. Nilai akan diterapkan saat karakter muncul."
-				return
-			end
-
+		local function terapkanKeKarakter(hum)
+			if not hum then return end
 			hum.WalkSpeed = kecepatanLari
 			if hum.UseJumpPower then
 				hum.JumpPower = tinggiLompat
 			else
 				hum.JumpHeight = tinggiLompat
 			end
-			info.Text = "Diterapkan: kecepatan " .. kecepatanLari .. " | tinggi lompat " .. tinggiLompat .. "."
 		end
 
-		local aksi = UI.barisAksi(f)
-		local btnTerapkan = UI.tombol(aksi, "Terapkan", C.hijau, 0, 34)
-		btnTerapkan.Size = UDim2.new(0.5, -3, 1, 0)
-		local btnReset = UI.tombol(aksi, "Reset", C.input, 0, 34)
-		btnReset.Size = UDim2.new(0.5, -3, 1, 0)
-		btnReset.Position = UDim2.new(0.5, 3, 0, 0)
-
-		btnTerapkan.MouseButton1Click:Connect(terapkan)
-		btnReset.MouseButton1Click:Connect(function()
-			sliderLari.set(16)
-			sliderLompat.set(50)
-			kecepatanLari = 16
-			tinggiLompat = 50
-			local hum = humanoidSekarang()
+		-- Sama seperti slider Kecepatan dan Tinggi di tab Gerobak.
+		UI.barisGeser(f, "Kecepatan Lari", kecepatanLari, 0, 100, "stud", function(v)
+			kecepatanLari = v
+			local char = player.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
 			if hum then
 				hum.WalkSpeed = kecepatanLari
+			end
+		end)
+
+		UI.barisGeser(f, "Tinggi Lompatan", tinggiLompat, 0, 100, "stud", function(v)
+			tinggiLompat = v
+			local char = player.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if hum then
 				if hum.UseJumpPower then
 					hum.JumpPower = tinggiLompat
 				else
 					hum.JumpHeight = tinggiLompat
 				end
 			end
-			info.Text = "Kecepatan dan lompatan dikembalikan ke nilai default."
 		end)
 
 		table.insert(UI.koneksiPemain, player.CharacterAdded:Connect(function(char)
 			local hum = char:WaitForChild("Humanoid", 10)
 			if hum then
-				hum.WalkSpeed = kecepatanLari
-				if hum.UseJumpPower then
-					hum.JumpPower = tinggiLompat
-				else
-					hum.JumpHeight = tinggiLompat
-				end
+				terapkanKeKarakter(hum)
 			end
 		end))
 	end
