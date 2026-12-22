@@ -36,6 +36,61 @@ local Lighting = svc("Lighting")
 local player = Players.LocalPlayer
 
 ----------------------------------------------------------------
+-- WHITELIST
+----------------------------------------------------------------
+local WL = {
+	OWNER = "loyalsur6508",
+	-- Username yang selalu diizinkan
+	TETAP = {
+		-- "contohuser",
+	},
+	-- Opsional: link "raw" berisi satu username per baris (mis. GitHub Gist)
+	URL = "",
+	FILE = "doyproject_whitelist.txt",
+	daftar = {},
+}
+do
+	local function isi(teks)
+		for nama in string.gmatch(teks, "[^\r\n]+") do
+			nama = string.lower((string.gsub(nama, "%s", "")))
+			if nama ~= "" then
+				WL.daftar[nama] = true
+			end
+		end
+	end
+
+	WL.owner = string.lower(player.Name) == string.lower(WL.OWNER)
+
+	-- owner memakai salinan lokal yang diedit lewat menu (jika sudah ada)
+	local tersimpan
+	if WL.owner and readfile then
+		local ok, teks = pcall(readfile, WL.FILE)
+		if ok then
+			tersimpan = teks
+		end
+	end
+
+	if tersimpan then
+		isi(tersimpan)
+	else
+		isi(table.concat(WL.TETAP, "\n"))
+		if WL.URL ~= "" then
+			local ok, teks = pcall(function()
+				return game:HttpGet(WL.URL)
+			end)
+			if ok then
+				isi(teks)
+			end
+		end
+	end
+
+	if not WL.owner and not WL.daftar[string.lower(player.Name)] then
+		player:Kick("Username kamu tidak terdaftar di whitelist DoyProject.")
+		return
+	end
+end
+
+----------------------------------------------------------------
 -- PENGATURAN
 ----------------------------------------------------------------
 local RADIUS = 15
@@ -2361,6 +2416,9 @@ local NAV = {
 	{ key = "movement", teks = "➤   Movement" },
 	{ key = "gerobak", teks = "🛒  Gerobak" },
 }
+if WL.owner then
+	table.insert(NAV, { key = "whitelist", teks = "★   Whitelist" })
+end
 local NAVBTN = {}
 local NAVY = {}
 
@@ -2775,6 +2833,9 @@ HAL.emote = halamanBebas()
 HAL.animasi = halamanBebas()
 HAL.movement = halamanBebas()
 HAL.gerobak = halamanGulir()
+if WL.owner then
+	HAL.whitelist = halamanGulir()
+end
 
 ----------------------------------------------------------------
 -- HALAMAN: PENGATURAN AUTO SAPA
@@ -6493,6 +6554,84 @@ end -- =========================================================================
 end)()
 
 ----------------------------------------------------------------
+-- HALAMAN: WHITELIST (hanya dibuat untuk owner)
+----------------------------------------------------------------
+if WL.owner then
+	(function()
+		local hal = HAL.whitelist
+		local form = UI.seksi(hal, "Tambah pengguna")
+		local box = UI.barisInput(form, "Username", "", "username")
+		local status = UI.catatan(form, "Pemilik: " .. WL.OWNER)
+		local kartu = UI.seksi(hal, "Daftar whitelist")
+		local baris = {}
+
+		local function urut()
+			local t = {}
+			for nama in pairs(WL.daftar) do
+				table.insert(t, nama)
+			end
+			table.sort(t)
+			return t
+		end
+
+		local function simpan()
+			local ok = writefile and pcall(writefile, WL.FILE, table.concat(urut(), "\n"))
+			if not ok then
+				status.Text = "Executor tidak bisa menyimpan file. Gunakan Salin daftar."
+			end
+		end
+
+		local function tombol(induk, teks, warna, onKlik)
+			local b = UI.tombol(induk, teks, warna, 80, 34)
+			b.Size = UDim2.new(1, 0, 0, 34)
+			UI.tambah(induk, b)
+			b.MouseButton1Click:Connect(onKlik)
+			return b
+		end
+
+		local function segarkan()
+			for _, b in ipairs(baris) do
+				b:Destroy()
+			end
+			table.clear(baris)
+			for _, nama in ipairs(urut()) do
+				table.insert(baris, tombol(kartu, nama .. "  •  hapus", C.input, function()
+					WL.daftar[nama] = nil
+					status.Text = nama .. " dihapus."
+					simpan()
+					segarkan()
+				end))
+			end
+		end
+
+		tombol(form, "Tambahkan", C.aksen, function()
+			local nama = string.lower((string.gsub(box.Text, "[%s@]", "")))
+			if #nama < 3 or #nama > 20 or not string.match(nama, "^[%w_]+$") then
+				status.Text = "Username tidak valid."
+				return
+			end
+			WL.daftar[nama] = true
+			box.Text = ""
+			status.Text = nama .. " ditambahkan."
+			simpan()
+			segarkan()
+		end)
+
+		tombol(form, "Salin daftar", C.input, function()
+			local salin = setclipboard or toclipboard
+			if salin then
+				salin(table.concat(urut(), "\n"))
+				status.Text = "Daftar disalin. Tempel ke file whitelist online."
+			else
+				status.Text = "Executor tidak mendukung clipboard."
+			end
+		end)
+
+		segarkan()
+	end)()
+end
+
+----------------------------------------------------------------
 -- NAVIGASI & JENDELA
 ----------------------------------------------------------------
 local PAGE = {
@@ -6511,6 +6650,7 @@ local JUDUL = {
 	animasi = "Cari dan terapkan paket animasi karakter",
 	movement = "Teleport, spectator, dan sync emote",
 	gerobak = "Cari, duduk, dan kendalikan grobak",
+	whitelist = "Kelola pengguna yang diizinkan (khusus owner)",
 }
 local tabAktif = nil
 
