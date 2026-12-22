@@ -7271,6 +7271,294 @@ end -- =========================================================================
 			bersihAsli()
 		end
 	end
+
+	-- ===== WINTER: salju di platform + rusa dan beruang es =====
+	do
+		local folderPlatform = nil
+		local balik = {} -- [part] = { bahan, warna } sebelum diubah
+		local putih = rgb(236, 243, 252)
+
+		local terrainAsli = {} -- potongan terrain sebelum rumputnya dihapus
+		local tersembunyi = {} -- [part hiasan rumput] = transparansi asli
+		local sesiSalju = 0
+
+		-- Gundukan salju di permukaan yang tadinya berumput
+		local function tumpukan(pos, lebar)
+			local tinggi = lebar * rand(0.3, 0.5)
+			local part = P(
+				folderPlatform,
+				Vector3.new(lebar, tinggi, lebar * rand(0.8, 1.1)),
+				CFrame.new(pos) * CFrame.Angles(0, rand(0, 6.28), 0),
+				putih,
+				MAT.Snow,
+				{ CastShadow = false }
+			)
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshType = Enum.MeshType.Sphere
+			mesh.Parent = part
+		end
+
+		-- Ganti material Grass/LeafyGrass menjadi Snow, sehingga helai rumput hilang
+		local function hapusRumputTerrain(asal, sesi)
+			local terrain = workspace.Terrain
+			local potongan = {}
+			local ax, ay, az = math.floor(asal.X / 64) * 64, math.floor(asal.Y / 4) * 4, math.floor(asal.Z / 64) * 64
+			for x = -512, 448, 64 do
+				for z = -512, 448, 64 do
+					table.insert(potongan, Vector3.new(ax + x, ay - 96, az + z))
+				end
+			end
+			table.sort(potongan, function(a, b)
+				return (a - asal).Magnitude < (b - asal).Magnitude
+			end)
+
+			local jumlah, batas = 0, math.floor(300 * kualitas)
+			for _, sudut in ipairs(potongan) do
+				if sesi ~= sesiSalju then return end
+				local region = Region3.new(sudut, sudut + Vector3.new(64, 256, 64))
+				local ok, bahan, isi = pcall(terrain.ReadVoxels, terrain, region, 4)
+				if ok then
+					local asli, permukaan, berubah = {}, {}, false
+					for ix, bidang in ipairs(bahan) do
+						asli[ix] = {}
+						for iy, baris in ipairs(bidang) do
+							asli[ix][iy] = table.clone(baris)
+							for iz, m in ipairs(baris) do
+								if m == MAT.Grass or m == MAT.LeafyGrass then
+									baris[iz] = MAT.Snow
+									berubah = true
+									local atas = bidang[iy + 1]
+									if atas and isi[ix][iy + 1][iz] == 0 and math.random() < 0.06 then
+										table.insert(permukaan, sudut + Vector3.new(
+											(ix - 0.5) * 4,
+											(iy - 1) * 4 + isi[ix][iy][iz] * 4,
+											(iz - 0.5) * 4
+										))
+									end
+								end
+							end
+						end
+					end
+					if berubah then
+						terrain:WriteVoxels(region, 4, bahan, isi)
+						table.insert(terrainAsli, { region, asli, isi })
+						for i, pos in ipairs(permukaan) do
+							if i > 8 or jumlah >= batas then break end
+							tumpukan(pos, rand(3, 7))
+							jumlah += 1
+						end
+					end
+				end
+				task.wait()
+			end
+		end
+
+		local function bersihkanPlatform()
+			sesiSalju += 1
+			for _, d in ipairs(terrainAsli) do
+				pcall(function()
+					workspace.Terrain:WriteVoxels(d[1], 4, d[2], d[3])
+				end)
+			end
+			table.clear(terrainAsli)
+			for o, t in pairs(tersembunyi) do
+				pcall(function()
+					o.Transparency = t
+				end)
+			end
+			table.clear(tersembunyi)
+			for o, d in pairs(balik) do
+				pcall(function()
+					o.Material, o.Color = d[1], d[2]
+				end)
+			end
+			table.clear(balik)
+			if folderPlatform then
+				folderPlatform:Destroy()
+				folderPlatform = nil
+			end
+		end
+
+		local function saljuPlatform()
+			folderPlatform = buatFolder("DoyProject_SnowPlatform")
+			local asal = ambilAnchor()
+			local datar, berumput = {}, {}
+			for _, o in ipairs(workspace:GetDescendants()) do
+				-- hiasan rumput (tanpa tabrakan) disembunyikan, diganti tumpukan salju
+				if o:IsA("BasePart") and not o:IsA("Terrain") and not o.CanCollide and o.Transparency < 1
+					and not (folderDunia and o:IsDescendantOf(folderDunia))
+					and not o:IsDescendantOf(folderPlatform)
+				then
+					local nama = string.lower(o.Name .. " " .. (o.Parent and o.Parent.Name or ""))
+					if nama:find("grass", 1, true) or nama:find("rumput", 1, true) then
+						tersembunyi[o] = o.Transparency
+						o.Transparency = 1
+						if #berumput < 200 then
+							table.insert(berumput, o.Position - Vector3.new(0, o.Size.Y / 2, 0))
+						end
+					end
+				end
+				if o:IsA("BasePart") and not o:IsA("Terrain") and o.Anchored and o.Transparency < 0.5
+					and o.Size.X >= 8 and o.Size.Z >= 8 and o.CFrame.UpVector.Y > 0.95
+					and not (folderDunia and o:IsDescendantOf(folderDunia))
+					and not o:FindFirstAncestorWhichIsA("Tool")
+				then
+					local c = o.Color
+					local hijau = c.G > c.R * 1.15 and c.G > c.B * 1.15
+					if o.Material == MAT.LeafyGrass or o.Material == MAT.Grass or hijau then
+						-- rumput (termasuk platform hijau) jadi salju
+						balik[o] = { o.Material, o.Color }
+						o.Material, o.Color = MAT.Snow, putih
+					end
+					table.insert(datar, o) -- diberi salju di atasnya
+				end
+			end
+
+			for _, pos in ipairs(berumput) do
+				tumpukan(pos, rand(2, 4))
+			end
+			task.spawn(hapusRumputTerrain, asal, sesiSalju)
+
+			-- salju tipis-tipis di platform lain, dari yang terdekat
+			table.sort(datar, function(a, b)
+				return (a.Position - asal).Magnitude < (b.Position - asal).Magnitude
+			end)
+			local jumlah = 0
+			for _, o in ipairs(datar) do
+				if jumlah >= 220 then break end
+				local kecil = math.min(o.Size.X, o.Size.Z)
+				for _ = 1, math.clamp(math.floor(o.Size.X * o.Size.Z / 300), 1, 5) do
+					local d = rand(2.5, math.clamp(kecil * 0.45, 3, 9))
+					local x = rand(-(o.Size.X - d) / 2, (o.Size.X - d) / 2)
+					local z = rand(-(o.Size.Z - d) / 2, (o.Size.Z - d) / 2)
+					P(
+						folderPlatform,
+						Vector3.new(0.12, d, d * rand(0.6, 1)),
+						o.CFrame * CFrame.new(x, o.Size.Y / 2 + 0.07, z) * CFrame.Angles(0, 0, math.pi / 2),
+						putih,
+						MAT.Snow,
+						{ Shape = Enum.PartType.Cylinder, CastShadow = false }
+					)
+					jumlah += 1
+				end
+			end
+		end
+
+		-- Hewan berkaki empat yang berjalan melingkar mengikuti tanah
+		local function hewan(nama, badan, kakiInfo, pusat, radius, laju, arah)
+			local m = Instance.new("Model")
+			m.Name = nama
+			local bagian, kaki = {}, {}
+			for _, b in ipairs(badan) do
+				local part = P(m, b[1], CFrame.new(), b[3], MAT.Fabric)
+				table.insert(bagian, { p = part, cf = CFrame.new(b[2]) * (b[4] or CFrame.new()) })
+			end
+			for _, x in ipairs({ -kakiInfo.x, kakiInfo.x }) do
+				for _, z in ipairs({ -kakiInfo.z, kakiInfo.z }) do
+					local part = P(m, kakiInfo.ukuran, CFrame.new(), kakiInfo.warna, MAT.Fabric)
+					table.insert(kaki, {
+						p = part,
+						pinggul = Vector3.new(x, kakiInfo.ukuran.Y, z),
+						fase = ((x > 0) == (z > 0)) and 0 or math.pi,
+					})
+				end
+			end
+			m.Parent = folderDunia
+
+			local sudut, y, terakhir = rand(0, 6.28), pusat.Y, 0
+			tambahAnim("dunia", function(dt, t)
+				if not m.Parent then
+					return false
+				end
+				sudut += arah * laju / radius * dt
+				local x, z = pusat.X + math.cos(sudut) * radius, pusat.Z + math.sin(sudut) * radius
+				if t - terakhir > 0.25 then
+					terakhir = t
+					local g = tanah(x, z)
+					if g then
+						y += (g.Y - y) * 0.5
+					end
+				end
+				local pos = Vector3.new(x, y, z)
+				local maju = Vector3.new(-math.sin(sudut) * arah, 0, math.cos(sudut) * arah)
+				local dasar = CFrame.lookAt(pos, pos + maju)
+				for _, b in ipairs(bagian) do
+					b.p.CFrame = dasar * b.cf
+				end
+				for _, k in ipairs(kaki) do
+					local ayun = math.sin(t * laju + k.fase) * 0.45
+					k.p.CFrame = dasar * CFrame.new(k.pinggul) * CFrame.Angles(ayun, 0, 0)
+						* CFrame.new(0, -kakiInfo.ukuran.Y / 2, 0)
+				end
+			end)
+		end
+
+		local V = Vector3.new
+		local function rusa(pusat, radius, arah)
+			local coklat, muda, tanduk = rgb(146, 100, 62), rgb(214, 188, 150), rgb(92, 68, 46)
+			local badan = {
+				{ V(1.4, 1.5, 3.4), V(0, 3.5, 0), coklat },
+				{ V(0.7, 2, 0.8), V(0, 4.6, -1.7), coklat, CFrame.Angles(-0.45, 0, 0) },
+				{ V(0.9, 0.9, 1.4), V(0, 5.6, -2.4), coklat },
+				{ V(0.5, 0.45, 0.6), V(0, 5.4, -3.3), muda },
+				{ V(0.5, 0.6, 0.3), V(0, 3.9, 1.8), muda },
+			}
+			for _, sisi in ipairs({ -1, 1 }) do
+				table.insert(badan, { V(0.18, 1.8, 0.18), V(sisi * 0.55, 6.7, -2.2), tanduk, CFrame.Angles(0, 0, -sisi * 0.4) })
+				table.insert(badan, { V(0.15, 0.9, 0.15), V(sisi * 0.95, 7.1, -2.4), tanduk, CFrame.Angles(0, 0, -sisi * 1.1) })
+			end
+			hewan("Rusa", badan, { x = 0.5, z = 1.3, ukuran = V(0.35, 2.8, 0.35), warna = tanduk }, pusat, radius, 6, arah)
+		end
+
+		local function beruangEs(pusat, radius, arah)
+			local bulu, gelap = rgb(240, 240, 232), rgb(45, 45, 50)
+			local badan = {
+				{ V(2.8, 2.6, 4.6), V(0, 3.1, 0), bulu },
+				{ V(2.5, 1, 1.8), V(0, 4.6, -0.9), bulu },
+				{ V(1.8, 1.7, 1.8), V(0, 3.6, -3), bulu },
+				{ V(0.9, 0.8, 1), V(0, 3.3, -4.3), bulu },
+				{ V(0.4, 0.3, 0.2), V(0, 3.5, -4.9), gelap },
+			}
+			for _, sisi in ipairs({ -1, 1 }) do
+				table.insert(badan, { V(0.5, 0.5, 0.3), V(sisi * 0.65, 4.6, -2.8), bulu })
+				table.insert(badan, { V(0.2, 0.2, 0.1), V(sisi * 0.45, 3.9, -3.95), gelap })
+			end
+			hewan("BeruangEs", badan, { x = 0.9, z = 1.6, ukuran = V(1, 2, 1.1), warna = bulu }, pusat, radius, 3, arah)
+		end
+
+		local duniaLama = bangunDunia
+		bangunDunia = function(kunci)
+			duniaLama(kunci)
+			if kunci ~= "winter" or not folderDunia then
+				return
+			end
+			local a = ambilAnchor()
+			for i = 1, math.ceil(4 * kualitas) do
+				local pos = titikAcak(10, 70)
+				if pos then
+					rusa(pos, rand(10, 22), i % 2 == 0 and 1 or -1)
+				end
+			end
+			for i = 1, math.ceil(2 * kualitas) do
+				beruangEs(a, 24 + i * 14, i % 2 == 0 and 1 or -1)
+			end
+		end
+
+		local presetSebelum = terapkanPreset
+		terapkanPreset = function(kunci)
+			bersihkanPlatform()
+			presetSebelum(kunci)
+			if kunci == "winter" then
+				saljuPlatform()
+			end
+		end
+
+		local bersihSebelumnya = cleanupVisualEffects
+		cleanupVisualEffects = function()
+			bersihkanPlatform()
+			bersihSebelumnya()
+		end
+	end
 end)()
 
 ----------------------------------------------------------------
