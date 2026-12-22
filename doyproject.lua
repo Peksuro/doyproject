@@ -8060,7 +8060,6 @@ do
 		local bb = Instance.new("BillboardGui")
 		bb.Name = NAMA_GUI
 		bb.Size = UDim2.fromOffset(90, 56)
-		bb.StudsOffsetWorldSpace = Vector3.new(0, 2.8, 0)
 		bb.AlwaysOnTop = true
 		bb.MaxDistance = 120
 
@@ -8091,7 +8090,14 @@ do
 		nama.TextSize = 12
 		nama.Parent = bb
 
-		bb.Adornee = head
+		-- Ditempel ke badan (bukan kepala) agar tidak ikut bergoyang saat animasi
+		local root = head.Parent:FindFirstChild("HumanoidRootPart")
+		if not root then
+			bb:Destroy()
+			return
+		end
+		bb.StudsOffsetWorldSpace = Vector3.new(0, 4.3 * math.max(1, root.Size.Y / 2), 0)
+		bb.Adornee = root
 		bb.Parent = head
 	end
 
