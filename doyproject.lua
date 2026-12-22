@@ -3778,51 +3778,25 @@ end
 	----------------------------------------------------------------
 	do
 		local f = halaman.movement
-		local info = UI.info(f, "Atur nilai, lalu tekan Terapkan. Pengaturan tetap aktif setelah respawn.")
+		local info = UI.info(f, "Geser slider untuk mengatur nilai, lalu tekan Terapkan.")
 
 		local kecepatanLari = 16
 		local tinggiLompat = 50
-
-		local function buatBaris(teks, nilaiAwal, posisiY, batas)
-			local label = UI.label(f, teks, 13, C.teks, Enum.Font.GothamBold)
-			label.Position = UDim2.new(0, 10, 0, posisiY)
-			label.Size = UDim2.new(1, -20, 0, 20)
-
-			local input = Instance.new("TextBox")
-			input.Size = UDim2.new(1, -20, 0, 36)
-			input.Position = UDim2.new(0, 10, 0, posisiY + 25)
-			input.BackgroundColor3 = C.input
-			input.BorderSizePixel = 0
-			input.TextColor3 = C.teks
-			input.PlaceholderColor3 = C.redup
-			input.Font = Enum.Font.Gotham
-			input.TextSize = 14
-			input.ClearTextOnFocus = false
-			input.Text = tostring(nil or nilaiAwal)
-			input.PlaceholderText = "Masukkan angka (" .. batas .. ")"
-			input.Parent = f
-			Instance.new("UICorner", input).CornerRadius = UDim.new(0, 8)
-			return input
-		end
-
-		local inputLari = buatBaris("Kecepatan Lari (0–100)", kecepatanLari, 42, "0–100")
-		local inputLompat = buatBaris("Tinggi Lompatan (0–100)", tinggiLompat, 125, "0–100")
 
 		local function humanoidSekarang()
 			local char = player.Character
 			return char and char:FindFirstChildOfClass("Humanoid")
 		end
 
-		local function terapkan()
-			local lari = tonumber(inputLari.Text)
-			local lompat = tonumber(inputLompat.Text)
-			if not lari or not lompat or lari < 0 or lari > 100 or lompat < 0 or lompat > 100 then
-				info.Text = "Masukkan angka valid antara 0 sampai 100."
-				return
-			end
+		local sliderLari = UI.barisGeser(f, "Kecepatan Lari", kecepatanLari, 0, 100, "stud/dtk", function(v)
+			kecepatanLari = v
+		end)
 
-			kecepatanLari = lari
-			tinggiLompat = lompat
+		local sliderLompat = UI.barisGeser(f, "Tinggi Lompatan", tinggiLompat, 0, 100, nil, function(v)
+			tinggiLompat = v
+		end)
+
+		local function terapkan()
 			local hum = humanoidSekarang()
 			if not hum then
 				info.Text = "Karakter belum tersedia. Nilai akan diterapkan saat karakter muncul."
@@ -3847,8 +3821,8 @@ end
 
 		btnTerapkan.MouseButton1Click:Connect(terapkan)
 		btnReset.MouseButton1Click:Connect(function()
-			inputLari.Text = "16"
-			inputLompat.Text = "50"
+			sliderLari.set(16)
+			sliderLompat.set(50)
 			kecepatanLari = 16
 			tinggiLompat = 50
 			local hum = humanoidSekarang()
