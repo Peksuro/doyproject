@@ -2486,6 +2486,7 @@ local NAV = {
 	{ key = "movement", teks = "➤   Movement" },
 	{ key = "gerobak", teks = "🛒  Gerobak" },
 	{ key = "peta", teks = "⌖   Peta" },
+	{ key = "hide", teks = "◌   Hide Avatar" },
 	{ key = "pengguna", teks = "☺   Pengguna SC" },
 	{ key = "alat", teks = "🌐   Server" },
 }
@@ -2506,7 +2507,7 @@ indikatorNav.Parent = sidebar
 Instance.new("UICorner", indikatorNav).CornerRadius = UDim.new(1, 0)
 
 local JARAK_NAV = math.min(48, math.floor((H - HEAD_H - 76) / #NAV))
-indikatorNav.Size = UDim2.new(0, 4, 0, JARAK_NAV - 22)
+indikatorNav.Size = UDim2.new(0, 4, 0, math.max(8, JARAK_NAV - 22))
 for i, n in ipairs(NAV) do
 	local y = HEAD_H + 16 + (i - 1) * JARAK_NAV
 	NAVY[n.key] = y
@@ -2875,6 +2876,7 @@ HAL.animasi = halamanBebas()
 HAL.movement = halamanBebas()
 HAL.gerobak = halamanGulir()
 HAL.peta = halamanGulir()
+HAL.hide = halamanBebas()
 if WL.owner then
 	HAL.owner = halamanGulir()
 	HAL.whitelist = halamanGulir()
@@ -8230,6 +8232,7 @@ local JUDUL = {
 	movement = "Teleport, spectator, sync emote, dan kamera",
 	gerobak = "Cari, duduk, dan kendalikan grobak",
 	peta = "Pegang peta dan lihat lokasimu",
+	hide = "Sembunyikan avatar pemain lain",
 	owner = "Tarik pemain dan pedang (khusus owner)",
 	whitelist = "Kelola pengguna yang diizinkan (khusus owner)",
 }
@@ -11177,6 +11180,195 @@ end
 	UI.matikanPeta = matikanPeta
 end)()
 
+----------------------------------------------------------------
+-- HIDE AVATAR: sembunyikan avatar pemain lain (hanya di layar sendiri)
+----------------------------------------------------------------
+;(function()
+	local hal = HAL.hide
+	local pilihan = {} -- [UserId] = true
+	local semua = false -- true = termasuk pemain yang baru masuk
+	local disimpan = {} -- [Player] = { [objek] = { properti, nilai asli } }
+	local baris, koneksi = {}, {}
+
+	local function disembunyikan(p)
+		return semua or pilihan[p.UserId] == true
+	end
+
+	local function ubah(data, obj, properti, nilai)
+		if obj[properti] ~= nilai then
+			if not data[obj] then
+				data[obj] = { properti, obj[properti] }
+			end
+			obj[properti] = nilai
+		end
+	end
+
+	local function sembunyikan(p)
+		local char = p.Character
+		if not char then return end
+		local data = disimpan[p]
+		if not data then
+			data = setmetatable({}, { __mode = "k" })
+			disimpan[p] = data
+		end
+		for _, o in ipairs(char:GetDescendants()) do
+			if o:IsA("BasePart") or o:IsA("Decal") then
+				ubah(data, o, "Transparency", 1)
+			elseif o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Fire")
+				or o:IsA("Smoke") or o:IsA("Sparkles") or o:IsA("Highlight")
+				or o:IsA("BillboardGui") or o:IsA("SurfaceGui") then
+				ubah(data, o, "Enabled", false)
+			elseif o:IsA("Humanoid") then
+				-- nama dan bar darah di atas kepala
+				ubah(data, o, "DisplayDistanceType", Enum.HumanoidDisplayDistanceType.None)
+			end
+		end
+	end
+
+	local function tampilkan(p)
+		for obj, d in pairs(disimpan[p] or {}) do
+			pcall(function()
+				obj[d[1]] = d[2]
+			end)
+		end
+		disimpan[p] = nil
+	end
+
+	local function terapkan()
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= player then
+				if disembunyikan(p) then
+					pcall(sembunyikan, p)
+				elseif disimpan[p] then
+					tampilkan(p)
+				end
+			end
+		end
+	end
+
+	-- Kotak centang "pilih semua"
+	local btnSemua = UI.tombol(hal, "", C.kartuItem, 0, 36)
+	btnSemua.Size = UDim2.new(1, 0, 0, 36)
+
+	local cari = UI.input(hal, "", "Cari nama pemain")
+	cari.Position = UDim2.new(0, 0, 0, 42)
+	cari.Size = UDim2.new(1, 0, 0, 32)
+
+	local daftar = Instance.new("ScrollingFrame")
+	daftar.Position = UDim2.new(0, 0, 0, 80)
+	daftar.Size = UDim2.new(1, 0, 1, -112)
+	daftar.BackgroundColor3 = C.kartu
+	daftar.BorderSizePixel = 0
+	daftar.ScrollBarThickness = 4
+	daftar.CanvasSize = UDim2.new(0, 0, 0, 0)
+	daftar.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	daftar.Parent = hal
+	Instance.new("UICorner", daftar).CornerRadius = UDim.new(0, 12)
+	local susun = Instance.new("UIListLayout")
+	susun.Padding = UDim.new(0, 4)
+	susun.SortOrder = Enum.SortOrder.Name
+	susun.Parent = daftar
+
+	local info = UI.info(hal, "")
+
+	local function segarTanda()
+		local jumlah, total = 0, 0
+		for p, b in pairs(baris) do
+			local ya = disembunyikan(p)
+			b.centang.Text = ya and "☑" or "☐"
+			b.tombol.BackgroundColor3 = ya and C.aksen or C.kartuItem
+		end
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= player then
+				total += 1
+				if disembunyikan(p) then
+					jumlah += 1
+				end
+			end
+		end
+		btnSemua.Text = (semua and "☑" or "☐") .. "  Pilih semua"
+		info.Text = jumlah .. " dari " .. total .. " pemain disembunyikan."
+	end
+
+	local function bangun()
+		for _, b in pairs(baris) do
+			b.tombol:Destroy()
+		end
+		table.clear(baris)
+		local kata = string.lower(cari.Text)
+		for _, p in ipairs(Players:GetPlayers()) do
+			local gabung = string.lower(p.DisplayName .. " " .. p.Name)
+			if p ~= player and string.find(gabung, kata, 1, true) then
+				local t = Instance.new("TextButton")
+				t.Name = gabung
+				t.Size = UDim2.new(1, 0, 0, 40)
+				t.BorderSizePixel = 0
+				t.AutoButtonColor = false
+				t.Text = ""
+				t.Parent = daftar
+				Instance.new("UICorner", t).CornerRadius = UDim.new(0, 8)
+				local centang = UI.label(t, "☐", 20, C.teks)
+				centang.Position = UDim2.new(0, 10, 0, 0)
+				centang.Size = UDim2.new(0, 26, 1, 0)
+				local nama = UI.label(t, p.DisplayName .. "  (@" .. p.Name .. ")", 13, C.teks)
+				nama.Position = UDim2.new(0, 42, 0, 0)
+				nama.Size = UDim2.new(1, -48, 1, 0)
+				nama.TextTruncate = Enum.TextTruncate.AtEnd
+				t.MouseButton1Click:Connect(function()
+					if semua then
+						-- lepas satu pemain: pilihan lainnya tetap tercentang
+						semua = false
+						for _, lain in ipairs(Players:GetPlayers()) do
+							pilihan[lain.UserId] = true
+						end
+					end
+					pilihan[p.UserId] = not pilihan[p.UserId] or nil
+					terapkan()
+					segarTanda()
+				end)
+				baris[p] = { tombol = t, centang = centang }
+			end
+		end
+		segarTanda()
+	end
+
+	btnSemua.MouseButton1Click:Connect(function()
+		semua = not semua
+		table.clear(pilihan)
+		terapkan()
+		segarTanda()
+	end)
+	cari:GetPropertyChangedSignal("Text"):Connect(bangun)
+	table.insert(koneksi, Players.PlayerAdded:Connect(function()
+		task.defer(bangun)
+	end))
+	table.insert(koneksi, Players.PlayerRemoving:Connect(function(p)
+		disimpan[p] = nil
+		task.defer(bangun)
+	end))
+
+	-- diulang berkala agar respawn dan aksesori baru ikut tersembunyi
+	local lewat = 0
+	table.insert(koneksi, RunService.Heartbeat:Connect(function(dt)
+		lewat += dt
+		if lewat >= 0.25 then
+			lewat = 0
+			terapkan()
+		end
+	end))
+	bangun()
+
+	function UI.bersihkanHide()
+		for _, k in ipairs(koneksi) do
+			k:Disconnect()
+		end
+		table.clear(koneksi)
+		semua = false
+		table.clear(pilihan)
+		terapkan()
+	end
+end)()
+
 -- Cleanup total (tombol X atau eksekusi ulang)
 local function cleanup()
 	aktif = false
@@ -11189,6 +11381,7 @@ local function cleanup()
 	UI.bersihkanEkstra()
 	pcall(UI.resetGerak)
 	pcall(UI.matikanPeta)
+	pcall(UI.bersihkanHide)
 	pcall(UI.matikanFly)
 	pcall(UI.matikanNoclip)
 	matikanWaypoint()
