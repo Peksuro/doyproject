@@ -8774,7 +8774,7 @@ end
 ;(function()
 	local KODE_PEGANG, KODE_TEBAS = 0.0211, 0.0239
 	local JARAK = 11
-	local jalan, bisaTerpental = true, true
+	local jalan = true
 	local pedang, las, tanganLama = nil, nil, nil
 	local tadiTebas = false
 
@@ -8917,7 +8917,7 @@ end
 				local tebas = owner ~= nil and adaKode(owner, KODE_TEBAS)
 				if tebas and not tadiTebas then
 					ayun()
-					if owner ~= player and bisaTerpental then
+					if owner ~= player then
 						terpental(owner)
 					end
 				end
@@ -9127,11 +9127,6 @@ end
 		end)
 		status = UI.catatan(sk, "Emote tebasan dicari saat pedang dipegang.")
 		UI.catatan(sk, "Tekan F atau tombol Tebas. Pengguna script di depanmu akan terpental. Setelah respawn, matikan lalu nyalakan lagi.")
-	else
-		local sk = UI.seksi(HAL.setelan, "Pedang owner")
-		UI.switch(sk, "Bisa terpental oleh pedang", true, function(v)
-			bisaTerpental = v
-		end, C.hijau)
 	end
 
 	function UI.bersihkanPedang()
