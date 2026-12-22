@@ -3351,12 +3351,12 @@ end
 		end
 	end
 
-	for i, info in ipairs({ { "teleport", "Teleport" }, { "spectator", "Spectator" }, { "sync", "Sync Emote" } }) do
+	for i, info in ipairs({ { "teleport", "Teleport" }, { "spectator", "Spectator" }, { "sync", "Sync Emote" }, { "vr", "VR" } }) do
 		local kunci = info[1]
 		local b = UI.tombol(hal, info[2], C.aksen, 0, 32)
-		b.Size = UDim2.new(1 / 3, -4, 0, 32)
-		b.Position = UDim2.new((i - 1) / 3, (i - 1) * 2, 0, 0)
-		b.TextSize = 13
+		b.Size = UDim2.new(1 / 4, -4, 0, 32)
+		b.Position = UDim2.new((i - 1) / 4, (i - 1) * 2, 0, 0)
+		b.TextSize = 12
 		tombolTab[kunci] = b
 
 		local f = Instance.new("Frame")
@@ -3366,6 +3366,7 @@ end
 		f.Visible = false
 		f.Parent = hal
 		halaman[kunci] = f
+		if kunci == "vr" then UI.tabVR = f end
 
 		b.MouseButton1Click:Connect(function()
 			bukaTab(kunci)
@@ -6558,6 +6559,157 @@ local pInput = UserInputService.InputChanged:Connect(function(input)
 		end
 	end
 end)
+
+----------------------------------------------------------------
+-- FITUR: VR KEYBOARD (gerakkan tangan dan kepala)
+----------------------------------------------------------------
+do
+	local RS = svc("RunService")
+	local aktif, koneksi = false, nil
+
+	-- input HP/tablet yang sedang menahan tombol layar
+	local tahan = {}
+	local bobot = { kiri = 0, kanan = 0 }
+	local halus = {}
+
+	local function sendi(char, nama)
+		for _, d in ipairs(char:GetDescendants()) do
+			if d.Name == nama and (d:IsA("Motor6D") or d:IsA("AnimationConstraint")) then
+				return d
+			end
+		end
+	end
+
+	local joints, jointChar, jointWaktu = {}, nil, 0
+	local function ambilSendi(char)
+		if char ~= jointChar or os.clock() - jointWaktu > 1 then
+			jointChar, jointWaktu = char, os.clock()
+			local r6 = char:FindFirstChild("Torso") ~= nil
+			joints = {
+				bahuKiri = sendi(char, r6 and "Left Shoulder" or "LeftShoulder"),
+				bahuKanan = sendi(char, r6 and "Right Shoulder" or "RightShoulder"),
+				sikuKiri = sendi(char, "LeftElbow"),
+				sikuKanan = sendi(char, "RightElbow"),
+				leher = sendi(char, "Neck"),
+			}
+		end
+		return joints
+	end
+
+	-- campur animasi asli dengan rotasi target (dihitung terhadap badan)
+	local function putar(j, rot, w)
+		if not j or w < 0.01 then return end
+		local c0
+		if j:IsA("Motor6D") then
+			c0 = j.C0.Rotation
+		elseif j.Attachment0 then
+			c0 = j.Attachment0.CFrame.Rotation
+		else
+			return
+		end
+		j.Transform = j.Transform:Lerp(c0:Inverse() * rot * c0, w)
+	end
+
+	local function update(dt)
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		local cam = workspace.CurrentCamera
+		if not root or not cam then return end
+
+		-- arah kamera dilihat dari badan karakter
+		local d = root.CFrame:VectorToObjectSpace(cam.CFrame.LookVector)
+		local yaw = math.atan2(-d.X, -d.Z)
+		local pitch = math.asin(math.clamp(d.Y, -1, 1))
+		local a = math.min(dt * 12, 1)
+		local j = ambilSendi(char)
+
+		local function ikuti(nama, rot)
+			halus[nama] = halus[nama] and halus[nama]:Lerp(rot, a) or rot
+			return halus[nama]
+		end
+
+		local ky = math.clamp(yaw, -math.rad(70), math.rad(70))
+		local kp = math.clamp(pitch, -math.rad(55), math.rad(55))
+		putar(j.leher, ikuti("kepala", CFrame.Angles(0, ky, 0) * CFrame.Angles(kp, 0, 0)), 1)
+
+		local ngetik = UserInputService:GetFocusedTextBox() ~= nil
+		local ly = math.clamp(yaw, -math.rad(110), math.rad(110))
+		local arah = CFrame.Angles(0, ly, 0) * CFrame.Angles(pitch + math.pi / 2, 0, 0)
+
+		local function lengan(nama, tombol, bahu, siku)
+			local ditekan = tahan[nama] ~= nil or (not ngetik and UserInputService:IsKeyDown(tombol))
+			bobot[nama] += ((ditekan and 1 or 0) - bobot[nama]) * a
+			putar(bahu, ikuti(nama, arah), bobot[nama])
+			putar(siku, CFrame.identity, bobot[nama])
+		end
+		lengan("kiri", Enum.KeyCode.Q, j.bahuKiri, j.sikuKiri)
+		lengan("kanan", Enum.KeyCode.E, j.bahuKanan, j.sikuKanan)
+	end
+
+	-- tombol layar untuk HP / tablet
+	local panel = Instance.new("Frame")
+	panel.Size = UDim2.new(0, 150, 0, 70)
+	panel.Position = UDim2.new(1, -170, 0.42, 0)
+	panel.BackgroundTransparency = 1
+	panel.Visible = false
+	panel.Parent = gui
+
+	local function tombolTahan(nama, teks, x)
+		local b = UI.tombol(panel, teks, C.aksen, 70, 70)
+		b.Position = UDim2.new(0, x, 0, 0)
+		b.BackgroundTransparency = 0.25
+		b.TextWrapped = true
+		b.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.Touch
+				or input.UserInputType == Enum.UserInputType.MouseButton1 then
+				tahan[nama] = input
+			end
+		end)
+	end
+	tombolTahan("kiri", "Tangan Kiri", 0)
+	tombolTahan("kanan", "Tangan Kanan", 80)
+
+	local lepas = UserInputService.InputEnded:Connect(function(input)
+		for nama, i in pairs(tahan) do
+			if i == input or (i.UserInputType == Enum.UserInputType.MouseButton1
+				and input.UserInputType == Enum.UserInputType.MouseButton1) then
+				tahan[nama] = nil
+			end
+		end
+	end)
+
+	local function setAktif(v)
+		if aktif == v then return end
+		aktif = v
+		panel.Visible = v and UserInputService.TouchEnabled
+		if v then
+			koneksi = RS.Stepped:Connect(function(_, dt) update(dt) end)
+		else
+			if koneksi then koneksi:Disconnect() koneksi = nil end
+			for _, joint in pairs(joints) do
+				joint.Transform = CFrame.identity
+			end
+			table.clear(tahan)
+			table.clear(halus)
+			bobot.kiri, bobot.kanan = 0, 0
+			jointChar = nil
+		end
+	end
+
+	gui.Destroying:Connect(function()
+		setAktif(false)
+		lepas:Disconnect()
+	end)
+
+	local gulir = halamanGulir()
+	gulir.Parent = UI.tabVR
+	gulir.Visible = true
+	local seksi = UI.seksi(gulir, "VR Keyboard / HP")
+	UI.switch(seksi, "Aktifkan VR", false, setAktif, C.hijau)
+	UI.catatan(seksi, "Kepala mengikuti arah kamera.\n"
+		.. "Keyboard: tahan Q (tangan kiri) atau E (tangan kanan), lalu arahkan kamera.\n"
+		.. "HP/tablet: tahan tombol di layar, lalu geser kamera dengan jari lain.")
+end
 
 ----------------------------------------------------------------
 -- HALAMAN: GEROBAK (Auto Hover Cart)
