@@ -7018,7 +7018,7 @@ local JUDUL = {
 	beranda = "Koleksi emote dan animasi favoritmu",
 	grafik = "Atur cuaca, suasana, dan pencahayaan dunia Roblox",
 	autosapa = "Atur radius, cooldown, pesan, dan waypoint",
-	pengaturan = "Atur tampilan nametag",
+	pengaturan = "Atur tampilan logo DoyProject",
 	emote = "Cari dan coba emote dari katalog Roblox",
 	animasi = "Cari dan terapkan paket animasi karakter",
 	movement = "Teleport, spectator, dan sync emote",
@@ -7974,6 +7974,7 @@ do
 	local NAMA_GUI = "DoyProjectLogo"
 	local jalan = true
 	local sinyal, pemilikSinyal = nil, nil
+	local sembunyi = false -- hanya tampilan di layar sendiri; penanda tetap dikirim
 
 	local function animatorDari(p)
 		local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
@@ -8067,7 +8068,7 @@ do
 			local head = p.Character and p.Character:FindFirstChild("Head")
 			if head then
 				local logo = head:FindFirstChild(NAMA_GUI)
-				local tampil = not hapusSemua and pengguna(p)
+				local tampil = not hapusSemua and not sembunyi and pengguna(p)
 				if tampil and not logo then
 					buatLogo(p, head)
 				elseif not tampil and logo then
@@ -8085,6 +8086,11 @@ do
 		end
 	end)
 
+	function UI.aturLogo(nyala)
+		sembunyi = nyala
+		pcall(perbarui)
+	end
+
 	function UI.bersihkanLogo()
 		jalan = false
 		if sinyal then
@@ -8097,73 +8103,14 @@ do
 end
 
 ----------------------------------------------------------------
--- HALAMAN: PENGATURAN (sembunyikan nametag, hanya di layar sendiri)
+-- HALAMAN: PENGATURAN (sembunyikan logo DoyProject)
 ----------------------------------------------------------------
 do
-	local sembunyiSendiri, sembunyiLain = false, false
-	local jalan = true
-	local asli = setmetatable({}, { __mode = "k" }) -- nilai sebelum disembunyikan
-
-	local function atur(obj, properti, nilaiSembunyi, sembunyi)
-		local simpanan = asli[obj]
-		if sembunyi then
-			if not simpanan then
-				asli[obj] = { properti, obj[properti] }
-			end
-			obj[properti] = nilaiSembunyi
-		elseif simpanan then
-			obj[simpanan[1]] = simpanan[2]
-			asli[obj] = nil
-		end
-	end
-
-	local function perbarui()
-		for _, p in ipairs(Players:GetPlayers()) do
-			local char = p.Character
-			if char then
-				local sembunyi
-				if p == player then
-					sembunyi = sembunyiSendiri
-				else
-					sembunyi = sembunyiLain
-				end
-				for _, obj in ipairs(char:GetDescendants()) do
-					if obj:IsA("Humanoid") then
-						atur(obj, "DisplayDistanceType", Enum.HumanoidDisplayDistanceType.None, sembunyi)
-					elseif obj:IsA("BillboardGui") and obj.Name ~= "DoyProjectLogo" then
-						-- nametag/title buatan game
-						atur(obj, "Enabled", false, sembunyi)
-					end
-				end
-			end
-		end
-	end
-
-	local sk = UI.seksi(HAL.setelan, "Nametag")
-	UI.switch(sk, "Sembunyikan nametag sendiri", false, function(nyala)
-		sembunyiSendiri = nyala
-		pcall(perbarui)
+	local sk = UI.seksi(HAL.setelan, "Logo DoyProject")
+	UI.switch(sk, "Sembunyikan semua logo", false, function(nyala)
+		UI.aturLogo(nyala)
 	end, C.hijau)
-	UI.switch(sk, "Sembunyikan nametag pemain lain", false, function(nyala)
-		sembunyiLain = nyala
-		pcall(perbarui)
-	end, C.hijau)
-	UI.catatan(sk, "Hanya berlaku di layarmu. Pemain lain tetap melihat nametag seperti biasa.")
-
-	task.spawn(function()
-		while jalan do
-			if sembunyiSendiri or sembunyiLain then
-				pcall(perbarui)
-			end
-			task.wait(0.5)
-		end
-	end)
-
-	function UI.bersihkanNametag()
-		jalan = false
-		sembunyiSendiri, sembunyiLain = false, false
-		pcall(perbarui)
-	end
+	UI.catatan(sk, "Hanya di layarmu. Pengguna lain tetap melihat semua logo, termasuk logomu.")
 end
 
 -- Cleanup total (tombol X atau eksekusi ulang)
@@ -8172,7 +8119,6 @@ local function cleanup()
 	Anim.bersihkan()
 	Sync.bersihkan()
 	UI.bersihkanLogo()
-	UI.bersihkanNametag()
 	matikanWaypoint()
 	matikan()
 	stopEmote()
