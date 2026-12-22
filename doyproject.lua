@@ -3803,7 +3803,16 @@ end
 		local mode = MODE[1]
 		local target = nil
 		local naik, mundur = 0, 0
-		local prediksi = true
+		-- tambahan waktu prediksi (detik) di luar ping; false = prediksi mati
+		local TINGKAT = {
+			{ nama = "OFF", tambah = false },
+			{ nama = "Rendah", tambah = 0 },
+			{ nama = "Sedang", tambah = 0.1 },
+			{ nama = "Tinggi", tambah = 0.2 },
+			{ nama = "Maks", tambah = 0.3 },
+		}
+		local tingkat = 3
+		local kecepatan = Vector3.zero -- kecepatan target yang sudah dihaluskan
 		local koneksi = {}
 		local tabrakan = {} -- nilai CanCollide asli milik karakter sendiri
 
@@ -3855,7 +3864,9 @@ end
 			end
 		end
 
-		local function ikuti()
+		-- kirim = true: posisi yang dikirim ke server (dimajukan).
+		-- kirim = false: posisi untuk layar sendiri (pas di target).
+		local function ikuti(kirim, dt)
 			local hum = humSaya()
 			local root = getRoot(player.Character)
 			local tRoot = target and getRoot(target.Character)
@@ -3868,10 +3879,18 @@ end
 			hum.PlatformStand = not mode.duduk
 
 			local dasar = tRoot.CFrame
-			if prediksi then
-				-- kompensasi ping: maju sedikit searah gerak target
-				local detik = math.clamp(player:GetNetworkPing() * 2, 0, 0.25)
-				dasar += tRoot.AssemblyLinearVelocity * detik
+			local tambah = TINGKAT[tingkat].tambah
+			if kirim then
+				local v = tRoot.AssemblyLinearVelocity
+				kecepatan = kecepatan:Lerp(v, math.min(1, dt * 20))
+				if v.Magnitude < 1 then
+					kecepatan = Vector3.zero -- target berhenti: jangan kebablasan
+				end
+				if tambah then
+					local detik = math.clamp(player:GetNetworkPing() * 2 + tambah, 0, 0.6)
+					-- gerak vertikal (lompat) dikurangi supaya tidak melambung
+					dasar += kecepatan * Vector3.new(1, 0.5, 1) * detik
+				end
 			end
 			root.CFrame = dasar * CFrame.new(0, naik, mundur) * mode.offset
 			root.AssemblyLinearVelocity = tRoot.AssemblyLinearVelocity
@@ -3896,12 +3915,14 @@ end
 						return
 					end
 				end
-				table.insert(koneksi, RunService.Stepped:Connect(function()
-					tanpaTabrakan()
-					ikuti()
+				kecepatan = Vector3.zero
+				table.insert(koneksi, RunService.Stepped:Connect(tanpaTabrakan))
+				table.insert(koneksi, RunService.Heartbeat:Connect(function(dt)
+					ikuti(true, dt)
 				end))
-				table.insert(koneksi, RunService.Heartbeat:Connect(ikuti))
-				table.insert(koneksi, RunService.RenderStepped:Connect(ikuti))
+				table.insert(koneksi, RunService.RenderStepped:Connect(function(dt)
+					ikuti(false, dt)
+				end))
 			end
 			info.Text = mode.nama .. " ke " .. target.DisplayName
 		end
@@ -3950,10 +3971,10 @@ end
 				mundur += d[3]
 			end)
 		end
-		local btnPrediksi = tombolKecil("Prediksi: ON", C.input, 5, 5, -104)
+		local btnPrediksi = tombolKecil("Pred: " .. TINGKAT[tingkat].nama, C.input, 5, 5, -104)
 		btnPrediksi.MouseButton1Click:Connect(function()
-			prediksi = not prediksi
-			btnPrediksi.Text = prediksi and "Prediksi: ON" or "Prediksi: OFF"
+			tingkat = tingkat % #TINGKAT + 1
+			btnPrediksi.Text = "Pred: " .. TINGKAT[tingkat].nama
 		end)
 
 		local aksi = UI.barisAksi(f)
