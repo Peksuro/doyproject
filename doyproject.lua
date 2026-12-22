@@ -4718,6 +4718,116 @@ do
 		bersihLama()
 	end
 end
+
+-- ===== PERBAIKAN GRAFIK: entity menapak tanah + tampilan lebih lembut =====
+do
+	-- Cari permukaan tanah asli: lewati part tak terlihat, daun, karakter, dan atap
+	tanah = function(x, z, dariY, panjang)
+		local root = getRoot(player.Character)
+		local acuan = root and (root.Position.Y - 3) or ambilAnchor().Y
+
+		local function cari(cx, cz)
+			local ex = {}
+			if folderDunia then table.insert(ex, folderDunia) end
+			if folderCuaca then table.insert(ex, folderCuaca) end
+			if player.Character then table.insert(ex, player.Character) end
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+
+			local mulai = dariY or (acuan + 60)
+			local bawah = mulai - (panjang or 250)
+			local pos, normal, selisih = nil, nil, math.huge
+			for _ = 1, 10 do
+				params.FilterDescendantsInstances = ex
+				local r = workspace:Raycast(Vector3.new(cx, mulai, cz), Vector3.new(0, bawah - mulai, 0), params)
+				if not r then break end
+				local obj = r.Instance
+				local medan = obj:IsA("Terrain")
+				local model = obj:FindFirstAncestorOfClass("Model")
+				local makhluk = model and model:FindFirstChildOfClass("Humanoid")
+				local padat = medan or (obj.CanCollide and obj.Transparency < 0.5
+					and obj.Size.X >= 10 and obj.Size.Z >= 10)
+				if padat and not makhluk and r.Material ~= MAT.Water and r.Normal.Y > 0.8 then
+					local d = math.abs(r.Position.Y - acuan)
+					if r.Position.Y <= acuan + 40 and d < selisih then
+						pos, normal, selisih = r.Position, r.Normal, d
+					end
+				end
+				if medan then break end
+				table.insert(ex, makhluk and model or obj)
+			end
+			return pos, normal
+		end
+
+		local pos, normal = cari(x, z)
+		if not pos then return nil end
+		-- Tolak tepi jurang/tangga agar objek tidak menggantung sebelah
+		for _, o in ipairs({{2, 0}, {-2, 0}, {0, 2}, {0, -2}}) do
+			local p = cari(x + o[1], z + o[2])
+			if not p or math.abs(p.Y - pos.Y) > 1.8 then return nil end
+		end
+		return pos, normal
+	end
+
+	-- Hilangkan entity yang melayang tinggi
+	pulau = function() end
+	naga = function() end
+
+	-- Kunang-kunang rendah, dekat tanah
+	kunangKunang = function(jumlah)
+		local a = ambilAnchor()
+		local daftar = {}
+		for _ = 1, jumlah do
+			local p = P(folderDunia, Vector3.new(0.25, 0.25, 0.25), CFrame.new(a), rgb(215, 255, 140), MAT.Neon,
+				{Shape = Enum.PartType.Ball, CastShadow = false})
+			table.insert(daftar, {p = p, x = a.X + rand(-18, 18), z = a.Z + rand(-18, 18),
+				y = a.Y + rand(1.2, 3.5), f = rand(0, 6.28)})
+		end
+		tambahAnim("dunia", function(dt, t)
+			for _, k in ipairs(daftar) do
+				if not k.p.Parent then return false end
+				k.p.CFrame = CFrame.new(k.x + math.sin(t * 0.4 + k.f) * 3,
+					k.y + math.sin(t * 0.9 + k.f) * 0.6, k.z + math.cos(t * 0.4 + k.f) * 3)
+			end
+		end)
+	end
+
+	-- Pinus lebih rimbun dan bervariasi, batang sedikit tertanam
+	pohon = function(pos, s)
+		local m = Instance.new("Model")
+		m.Name = "Pine"
+		local tegak = CFrame.Angles(0, 0, math.pi / 2)
+		local silinder = {Shape = Enum.PartType.Cylinder}
+		local hijau = rgb(34, 82, 62):Lerp(rgb(52, 104, 72), math.random())
+		P(m, Vector3.new(6 * s, 1.1 * s, 1.1 * s), CFrame.new(pos + Vector3.new(0, 2.6 * s, 0)) * tegak,
+			rgb(92, 66, 48), MAT.Wood, silinder)
+		for i = 1, 5 do
+			local d = (9.5 - i * 1.55) * s
+			local y = (2.8 + i * 1.6) * s
+			P(m, Vector3.new(1.5 * s, d, d), CFrame.new(pos + Vector3.new(0, y, 0)) * tegak,
+				hijau, MAT.Grass, silinder)
+			P(m, Vector3.new(0.3 * s, d * 0.8, d * 0.8), CFrame.new(pos + Vector3.new(0, y + 0.85 * s, 0)) * tegak,
+				rgb(238, 244, 252), MAT.Snow, silinder)
+		end
+		m.Parent = folderDunia
+	end
+
+	-- Warna lebih lembut: salju tidak silau, kabut tidak menutupi pandangan
+	local w = PRESET.winter
+	w.light.Brightness, w.light.ExposureCompensation = 2, -0.05
+	w.light.ClockTime = 15.8
+	w.cc = {TintColor = rgb(232, 240, 255), Saturation = -0.04, Contrast = 0.1, Brightness = 0}
+	w.bloom = {Intensity = 0.25, Size = 24, Threshold = 1.6}
+	w.atmos.Density, w.atmos.Haze = 0.24, 1.4
+
+	local f = PRESET.fantasi
+	f.cc = {TintColor = rgb(245, 232, 255), Saturation = 0.14, Contrast = 0.08, Brightness = 0}
+	f.bloom = {Intensity = 0.45, Size = 26, Threshold = 1.3}
+	f.atmos.Density, f.atmos.Haze = 0.22, 1.6
+
+	PRESET.aurora.bloom = {Intensity = 0.55, Size = 30, Threshold = 1.1}
+end
+
 end)()
 
 -- TENTANG: identitas script dan ringkasan modul.
