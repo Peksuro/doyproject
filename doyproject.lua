@@ -1814,6 +1814,103 @@ function UI.barisInput(induk, label, nilai, placeholder, satuan)
 	return box
 end
 
+-- Slider geser (mouse / sentuh). onChange(nilai) dipanggil setiap nilai berubah.
+function UI.barisGeser(induk, label, awal, minimum, maksimum, satuan, onChange)
+	local baris = Instance.new("Frame")
+	baris.Size = UDim2.new(1, 0, 0, 50)
+	baris.BackgroundTransparency = 1
+
+	local lbl = UI.label(baris, label, 13)
+	lbl.Size = UDim2.new(1, -84, 0, 20)
+
+	local angka = UI.label(baris, "", 13, C.aksen2, Enum.Font.GothamBold)
+	angka.Size = UDim2.new(0, 80, 0, 20)
+	angka.Position = UDim2.new(1, -80, 0, 0)
+	angka.TextXAlignment = Enum.TextXAlignment.Right
+
+	-- area sentuh sengaja lebih tinggi dari garisnya supaya mudah digeser di HP
+	local area = Instance.new("TextButton")
+	area.Size = UDim2.new(1, -20, 0, 28)
+	area.Position = UDim2.new(0, 10, 0, 22)
+	area.BackgroundTransparency = 1
+	area.Text = ""
+	area.AutoButtonColor = false
+	area.Parent = baris
+
+	local garis = Instance.new("Frame")
+	garis.Size = UDim2.new(1, 0, 0, 6)
+	garis.Position = UDim2.new(0, 0, 0.5, -3)
+	garis.BackgroundColor3 = Color3.fromRGB(52, 52, 76)
+	garis.BorderSizePixel = 0
+	garis.Parent = area
+	Instance.new("UICorner", garis).CornerRadius = UDim.new(1, 0)
+
+	local isi = Instance.new("Frame")
+	isi.BackgroundColor3 = C.aksen
+	isi.BorderSizePixel = 0
+	isi.Parent = garis
+	Instance.new("UICorner", isi).CornerRadius = UDim.new(1, 0)
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.new(0, 18, 0, 18)
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	knob.BackgroundColor3 = Color3.new(1, 1, 1)
+	knob.BorderSizePixel = 0
+	knob.Parent = garis
+	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+	local nilai
+	local function set(v)
+		v = math.clamp(math.floor(v + 0.5), minimum, maksimum)
+		if v == nilai then return end
+		nilai = v
+		local p = (v - minimum) / (maksimum - minimum)
+		isi.Size = UDim2.new(p, 0, 1, 0)
+		knob.Position = UDim2.new(p, 0, 0.5, 0)
+		angka.Text = v .. (satuan and (" " .. satuan) or "")
+		if onChange then onChange(v) end
+	end
+	set(awal)
+
+	local function dariPosisi(x)
+		if garis.AbsoluteSize.X <= 0 then return end
+		local p = math.clamp((x - garis.AbsolutePosition.X) / garis.AbsoluteSize.X, 0, 1)
+		set(minimum + p * (maksimum - minimum))
+	end
+
+	local sedangGeser = false
+	area.InputBegan:Connect(function(input)
+		local sentuh = input.UserInputType == Enum.UserInputType.Touch
+		if sedangGeser or not (sentuh or input.UserInputType == Enum.UserInputType.MouseButton1) then
+			return
+		end
+		sedangGeser = true
+
+		-- halaman jangan ikut tergulir selama slider digeser
+		local gulir = baris:FindFirstAncestorWhichIsA("ScrollingFrame")
+		if gulir then gulir.ScrollingEnabled = false end
+		dariPosisi(input.Position.X)
+
+		local pindah, lepas
+		pindah = UserInputService.InputChanged:Connect(function(i)
+			if (sentuh and i == input) or (not sentuh and i.UserInputType == Enum.UserInputType.MouseMovement) then
+				dariPosisi(i.Position.X)
+			end
+		end)
+		lepas = UserInputService.InputEnded:Connect(function(i)
+			if i == input or (not sentuh and i.UserInputType == Enum.UserInputType.MouseButton1) then
+				sedangGeser = false
+				if gulir then gulir.ScrollingEnabled = true end
+				pindah:Disconnect()
+				lepas:Disconnect()
+			end
+		end)
+	end)
+
+	UI.tambah(induk, baris)
+	return { set = set, get = function() return nilai end }
+end
+
 -- Saklar geser. onChange(state) boleh mengembalikan false untuk membatalkan perubahan.
 function UI.switch(induk, teks, awal, onChange, warnaOn)
 	local baris = Instance.new("Frame")
@@ -7020,15 +7117,12 @@ end)
 		Cart.FPart = nil
 	end)
 
-	local function angka(label, kunci, minimum, maksimum)
-		local box = UI.barisInput(kontrol, label, Cart[kunci], tostring(Cart[kunci]), "stud")
-		box.FocusLost:Connect(function()
-			Cart[kunci] = math.clamp(tonumber(box.Text) or Cart[kunci], minimum, maksimum)
-			box.Text = tostring(Cart[kunci])
-		end)
-	end
-	angka("Kecepatan (10-150)", "Speed", 10, 150)
-	angka("Tinggi (0-80)", "Height", 0, 80)
+	UI.barisGeser(kontrol, "Kecepatan", Cart.Speed, 10, 150, "stud", function(v)
+		Cart.Speed = v
+	end)
+	UI.barisGeser(kontrol, "Tinggi", Cart.Height, 0, 80, "stud", function(v)
+		Cart.Height = v
+	end)
 
 	local cari = UI.seksi(hal, "Grobak terdekat")
 	local status = UI.catatan(cari, "Tekan Pindai untuk mencari grobak.")
