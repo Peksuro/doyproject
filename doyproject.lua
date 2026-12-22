@@ -1971,6 +1971,7 @@ subLogo.Position = UDim2.new(0, 14, 0, 33)
 -- Menu navigasi
 local NAV = {
 	{key = "beranda", teks = "⌂   Beranda"},
+	{key = "grafik", teks = "❄   Grafik"},
 	{key = "pengaturan", teks = "⚙   Pengaturan"},
 	{key = "sync", teks = "⟳   Sync"},
 	{key = "vcb", teks = "⬡   Anti VCB"},
@@ -2337,6 +2338,7 @@ isiHal.Parent = konten
 
 -- Halaman
 local HAL = {}
+local cleanupVisualEffects = function() end
 
 local function halamanGulir()
 	local f = Instance.new("ScrollingFrame")
@@ -2372,6 +2374,7 @@ local function halamanBebas()
 end
 
 HAL.beranda = halamanBebas()
+HAL.grafik = halamanGulir()
 HAL.utama = halamanGulir() -- halaman pengaturan Auto Sapa
 HAL.emote = halamanBebas()
 HAL.animasi = halamanBebas()
@@ -3350,14 +3353,1381 @@ local refreshDashboardFavorites
 	end
 end
 
+-- ============================================================================
+-- GRAFIK HD + UPGRADE SELURUH MAP
+-- Semua efek hanya di sisi client dan dibersihkan otomatis saat DoyProject ditutup.
+-- Dibungkus fungsi agar tidak melewati batas 200 register lokal Luau.
+-- ============================================================================
+;(function()
+	local hal = HAL.grafik
+	local rgb = Color3.fromRGB
+	local MAT = Enum.Material
+
+	-- Tekstur partikel bawaan Roblox (tidak butuh asset eksternal). Ganti jika punya tekstur sendiri.
+	local TEX_LEMBUT = "rbxasset://textures/particles/smoke_main.dds"
+
+	----------------------------------------------------------------
+	-- STATE
+	----------------------------------------------------------------
+	local folderDunia, folderCuaca = nil, nil
+	local animList, animKon = {}, nil
+	local anchor = nil            -- titik pusat dunia (dipasang sekali, tidak ikut bergerak)
+	local kualitas = 1            -- 0.5 ringan / 1 sedang / 1.6 tinggi
+	local entityOn = true
+	local ikutiAvatar = false
+	local presetAktif = "normal"
+	local kabutOn = false
+	local cuacaMode = nil
+	local weatherPart = nil
+	local denyut = {}             -- lampu yang berkedip (kristal, jamur, api unggun)
+	local swSalju, swHujan, swKabut, swBloom, swRays, swDof, lblAktif
+
+	local function rand(a, b) return a + (b - a) * math.random() end
+
+	----------------------------------------------------------------
+	-- ANIMASI (satu koneksi Heartbeat untuk semua efek)
+	----------------------------------------------------------------
+	local function tambahAnim(grup, fn)
+		table.insert(animList, {grup = grup, fn = fn})
+		if not animKon then
+			animKon = RunService.Heartbeat:Connect(function(dt)
+				local t = os.clock()
+				for i = #animList, 1, -1 do
+					local a = animList[i]
+					local ok, hasil = pcall(a.fn, dt, t)
+					if not ok or hasil == false then
+						table.remove(animList, i)
+					end
+				end
+				if #animList == 0 and animKon then
+					animKon:Disconnect()
+					animKon = nil
+				end
+			end)
+		end
+	end
+
+	local function hapusAnim(grup)
+		for i = #animList, 1, -1 do
+			if animList[i].grup == grup then table.remove(animList, i) end
+		end
+	end
+
+	----------------------------------------------------------------
+	-- LIGHTING, EFEK LAYAR, ATMOSFER, SKY
+	----------------------------------------------------------------
+	local LIGHT_PROPS = {
+		"ClockTime", "Brightness", "Ambient", "OutdoorAmbient", "ExposureCompensation",
+		"ColorShift_Top", "ColorShift_Bottom", "EnvironmentDiffuseScale", "EnvironmentSpecularScale",
+		"GlobalShadows", "ShadowSoftness", "FogColor", "FogStart", "FogEnd",
+	}
+	local lightingAsli = {}
+	for _, p in ipairs(LIGHT_PROPS) do
+		pcall(function() lightingAsli[p] = Lighting[p] end)
+	end
+
+	local function terapkanLighting(tabel)
+		for k, v in pairs(tabel or {}) do
+			pcall(function() Lighting[k] = v end)
+		end
+	end
+	local function pulihLighting()
+		terapkanLighting(lightingAsli)
+	end
+
+	local efek = {}
+	local function setEfek(nama, kelas, props)
+		if props == nil then
+			if efek[nama] then
+				pcall(function() efek[nama]:Destroy() end)
+				efek[nama] = nil
+			end
+			return
+		end
+		local e = efek[nama]
+		if not e or not e.Parent then
+			e = Instance.new(kelas)
+			e.Name = "DoyProject_" .. nama
+			e.Parent = Lighting
+			efek[nama] = e
+		end
+		for k, v in pairs(props) do
+			pcall(function() e[k] = v end)
+		end
+	end
+
+	local atm, atmBuat, atmAsli = nil, false, nil
+	local function setAtmosphere(props)
+		if not props then
+			if atm and atm.Parent then
+				if atmBuat then
+					atm:Destroy()
+				else
+					for k, v in pairs(atmAsli or {}) do
+						pcall(function() atm[k] = v end)
+					end
+				end
+			end
+			atm, atmAsli, atmBuat = nil, nil, false
+			return
+		end
+		if not atm or not atm.Parent then
+			atm = Lighting:FindFirstChildOfClass("Atmosphere")
+			if atm then
+				atmBuat = false
+				atmAsli = {}
+				for _, k in ipairs({"Density", "Offset", "Color", "Decay", "Glare", "Haze"}) do
+					atmAsli[k] = atm[k]
+				end
+			else
+				atm = Instance.new("Atmosphere")
+				atm.Name = "DoyProject_Atmosphere"
+				atm.Parent = Lighting
+				atmBuat = true
+			end
+		end
+		for k, v in pairs(props) do
+			pcall(function() atm[k] = v end)
+		end
+	end
+
+	-- Sky bawaan game disimpan sementara, diganti Sky dengan bintang/bulan besar
+	local skyAsli, skyBaru = {}, nil
+	local function setSky(props)
+		if not skyBaru then
+			for _, c in ipairs(Lighting:GetChildren()) do
+				if c:IsA("Sky") then table.insert(skyAsli, c) end
+			end
+			for _, s in ipairs(skyAsli) do s.Parent = nil end
+			skyBaru = Instance.new("Sky")
+			skyBaru.Name = "DoyProject_Sky"
+			skyBaru.Parent = Lighting
+		end
+		for k, v in pairs(props) do
+			pcall(function() skyBaru[k] = v end)
+		end
+	end
+	local function pulihSky()
+		if skyBaru then
+			skyBaru:Destroy()
+			skyBaru = nil
+		end
+		for _, s in ipairs(skyAsli) do
+			pcall(function() s.Parent = Lighting end)
+		end
+		skyAsli = {}
+	end
+
+	----------------------------------------------------------------
+	-- PRESET
+	----------------------------------------------------------------
+	local PRESET = {
+		winter = {
+			nama = "Winter HD",
+			light = {
+				ClockTime = 14.6, Brightness = 2.4, Ambient = rgb(140, 160, 190), OutdoorAmbient = rgb(160, 178, 205),
+				ExposureCompensation = 0.15, ColorShift_Top = rgb(255, 240, 225), ColorShift_Bottom = rgb(150, 175, 220),
+				EnvironmentDiffuseScale = 1, EnvironmentSpecularScale = 1, GlobalShadows = true, ShadowSoftness = 0.3,
+				FogColor = rgb(205, 220, 240), FogStart = 80, FogEnd = 1100,
+			},
+			atmos = {Density = 0.36, Offset = 0.12, Color = rgb(205, 218, 238), Decay = rgb(140, 155, 185), Glare = 0.25, Haze = 2.2},
+			cc = {TintColor = rgb(218, 233, 255), Saturation = -0.14, Contrast = 0.16, Brightness = 0.02},
+			bloom = {Intensity = 0.45, Size = 30, Threshold = 1.1},
+			rays = {Intensity = 0.07, Spread = 0.7},
+			dof = {FarIntensity = 0.18, FocusDistance = 55, InFocusRadius = 70, NearIntensity = 0},
+			sky = {StarCount = 0, CelestialBodiesShown = true, SunAngularSize = 11},
+			cuaca = "salju", dunia = "winter",
+		},
+		aurora = {
+			nama = "Aurora Utara",
+			light = {
+				ClockTime = 0.5, Brightness = 1.4, Ambient = rgb(45, 60, 95), OutdoorAmbient = rgb(40, 58, 100),
+				ExposureCompensation = 0.05, ColorShift_Top = rgb(90, 140, 255), ColorShift_Bottom = rgb(40, 70, 140),
+				EnvironmentDiffuseScale = 1, EnvironmentSpecularScale = 1, GlobalShadows = true,
+				FogColor = rgb(20, 30, 60), FogStart = 60, FogEnd = 700,
+			},
+			atmos = {Density = 0.30, Offset = 0, Color = rgb(60, 85, 140), Decay = rgb(20, 30, 70), Glare = 0, Haze = 1.6},
+			cc = {TintColor = rgb(190, 215, 255), Saturation = 0.05, Contrast = 0.18, Brightness = 0},
+			bloom = {Intensity = 0.8, Size = 40, Threshold = 0.9},
+			dof = {FarIntensity = 0.12, FocusDistance = 60, InFocusRadius = 80, NearIntensity = 0},
+			sky = {StarCount = 5000, MoonAngularSize = 14, CelestialBodiesShown = true},
+			cuaca = "salju", dunia = "aurora",
+		},
+		fantasi = {
+			nama = "Dunia Fantasi",
+			light = {
+				ClockTime = 19.2, Brightness = 1.8, Ambient = rgb(90, 70, 140), OutdoorAmbient = rgb(110, 80, 170),
+				ExposureCompensation = 0.1, ColorShift_Top = rgb(255, 160, 230), ColorShift_Bottom = rgb(90, 60, 180),
+				EnvironmentDiffuseScale = 1, EnvironmentSpecularScale = 1, GlobalShadows = true,
+				FogColor = rgb(120, 80, 190), FogStart = 40, FogEnd = 800,
+			},
+			atmos = {Density = 0.33, Offset = 0.25, Color = rgb(190, 140, 230), Decay = rgb(255, 120, 190), Glare = 0.6, Haze = 2.6},
+			cc = {TintColor = rgb(255, 225, 255), Saturation = 0.28, Contrast = 0.12, Brightness = 0},
+			bloom = {Intensity = 0.9, Size = 36, Threshold = 0.95},
+			rays = {Intensity = 0.12, Spread = 0.9},
+			dof = {FarIntensity = 0.14, FocusDistance = 60, InFocusRadius = 80, NearIntensity = 0},
+			sky = {StarCount = 4000, MoonAngularSize = 22, SunAngularSize = 16, CelestialBodiesShown = true},
+			dunia = "fantasi",
+		},
+		senja = {
+			nama = "Senja Emas",
+			light = {
+				ClockTime = 17.9, Brightness = 2, Ambient = rgb(125, 88, 85), OutdoorAmbient = rgb(160, 113, 95),
+				ExposureCompensation = 0.05, ColorShift_Top = rgb(255, 170, 100), ColorShift_Bottom = rgb(120, 80, 130),
+				EnvironmentDiffuseScale = 1, EnvironmentSpecularScale = 1, GlobalShadows = true,
+			},
+			atmos = {Density = 0.30, Offset = 0.3, Color = rgb(255, 190, 150), Decay = rgb(255, 110, 80), Glare = 0.8, Haze = 1.8},
+			cc = {TintColor = rgb(255, 214, 180), Saturation = 0.2, Contrast = 0.1, Brightness = 0},
+			bloom = {Intensity = 0.5, Size = 30, Threshold = 1.1},
+			rays = {Intensity = 0.18, Spread = 1},
+			dof = {FarIntensity = 0.1, FocusDistance = 60, InFocusRadius = 90, NearIntensity = 0},
+		},
+		malam = {
+			nama = "Malam Bulan",
+			light = {
+				ClockTime = 0.2, Brightness = 1.1, Ambient = rgb(50, 62, 105), OutdoorAmbient = rgb(35, 45, 85),
+				ExposureCompensation = -0.1, ColorShift_Top = rgb(120, 150, 255), ColorShift_Bottom = rgb(40, 50, 100),
+				EnvironmentDiffuseScale = 1, EnvironmentSpecularScale = 1, GlobalShadows = true,
+			},
+			atmos = {Density = 0.28, Offset = 0, Color = rgb(70, 90, 140), Decay = rgb(30, 40, 80), Glare = 0, Haze = 1.4},
+			cc = {TintColor = rgb(175, 195, 255), Saturation = -0.05, Contrast = 0.14, Brightness = 0},
+			bloom = {Intensity = 0.6, Size = 34, Threshold = 1},
+			sky = {StarCount = 4500, MoonAngularSize = 18, CelestialBodiesShown = true},
+		},
+		badai = {
+			nama = "Badai Petir",
+			light = {
+				ClockTime = 15, Brightness = 1, Ambient = rgb(95, 105, 120), OutdoorAmbient = rgb(100, 112, 128),
+				ExposureCompensation = -0.25, ColorShift_Top = rgb(120, 130, 145), ColorShift_Bottom = rgb(60, 68, 80),
+				EnvironmentDiffuseScale = 1, EnvironmentSpecularScale = 1, GlobalShadows = true,
+				FogColor = rgb(110, 120, 135), FogStart = 20, FogEnd = 500,
+			},
+			atmos = {Density = 0.45, Offset = 0, Color = rgb(130, 140, 155), Decay = rgb(80, 90, 105), Glare = 0, Haze = 3.2},
+			cc = {TintColor = rgb(190, 200, 215), Saturation = -0.25, Contrast = 0.2, Brightness = 0},
+			bloom = {Intensity = 0.2, Size = 24, Threshold = 1.2},
+			sky = {StarCount = 0, CelestialBodiesShown = false},
+			cuaca = "hujan", petir = true,
+		},
+	}
+
+	----------------------------------------------------------------
+	-- UTILITAS DUNIA
+	----------------------------------------------------------------
+	local function buatFolder(nama)
+		local f = Instance.new("Folder")
+		f.Name = nama
+		f.Parent = workspace
+		return f
+	end
+
+	local function P(parent, ukuran, cf, warna, bahan, extra)
+		local p = Instance.new("Part")
+		p.Size = ukuran
+		p.CFrame = cf
+		p.Color = warna
+		p.Material = bahan or MAT.SmoothPlastic
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanTouch = false
+		p.CanQuery = false
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		if extra then
+			for k, v in pairs(extra) do
+				pcall(function() p[k] = v end)
+			end
+		end
+		p.Parent = parent
+		return p
+	end
+
+	local function ambilAnchor()
+		if anchor then return anchor end
+		local root = getRoot(player.Character)
+		local cam = workspace.CurrentCamera
+		anchor = (root and root.Position) or (cam and cam.CFrame.Position) or Vector3.new(0, 20, 0)
+		return anchor
+	end
+
+	-- Raycast ke bawah untuk menemukan permukaan tanah. Mengembalikan posisi, normal.
+	local function tanah(x, z)
+		local a = ambilAnchor()
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local ex = {}
+		if folderDunia then table.insert(ex, folderDunia) end
+		if folderCuaca then table.insert(ex, folderCuaca) end
+		if player.Character then table.insert(ex, player.Character) end
+		params.FilterDescendantsInstances = ex
+		local r = workspace:Raycast(Vector3.new(x, a.Y + 40, z), Vector3.new(0, -140, 0), params)
+		if not r or r.Material == MAT.Water then return nil end
+		local model = r.Instance:FindFirstAncestorOfClass("Model")
+		if model and model:FindFirstChildOfClass("Humanoid") then return nil end
+		return r.Position, r.Normal
+	end
+
+	local function titikAcak(rMin, rMax)
+		local a = ambilAnchor()
+		for _ = 1, 6 do
+			local ang, r = rand(0, math.pi * 2), rand(rMin, rMax)
+			local pos, n = tanah(a.X + math.cos(ang) * r, a.Z + math.sin(ang) * r)
+			if pos then return pos, n end
+		end
+		return nil
+	end
+
+	local function tambahLampuDenyut(light, base, hz, amp)
+		table.insert(denyut, {l = light, base = base, hz = hz or 1.6, amp = amp or 0.25, ph = rand(0, 6.28)})
+	end
+
+	----------------------------------------------------------------
+	-- ENTITY: DUNIA SALJU
+	----------------------------------------------------------------
+	local function pohon(pos, s)
+		local m = Instance.new("Model")
+		m.Name = "Pine"
+		P(m, Vector3.new(1.1 * s, 5 * s, 1.1 * s), CFrame.new(pos + Vector3.new(0, 2.5 * s, 0)), rgb(82, 58, 40), MAT.Wood)
+		for i = 1, 4 do
+			local d = (10 - i * 2) * s
+			local y = (3.2 + (i - 1) * 2.4) * s
+			local h = 2.8 * s
+			P(m, Vector3.new(h, d, d), CFrame.new(pos + Vector3.new(0, y, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+				rgb(26, 72, 50), MAT.LeafyGrass, {Shape = Enum.PartType.Cylinder})
+			P(m, Vector3.new(0.45 * s, d * 0.92, d * 0.92), CFrame.new(pos + Vector3.new(0, y + h / 2, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+				rgb(246, 249, 255), MAT.Snow, {Shape = Enum.PartType.Cylinder})
+		end
+		m.Parent = folderDunia
+	end
+
+	local function tambalSalju()
+		local pos, n = titikAcak(6, 85)
+		if not pos or n.Y < 0.75 then return end
+		local d = rand(5, 14)
+		local up = math.abs(n.Y) > 0.99 and Vector3.new(0, 0, 1) or Vector3.new(0, 1, 0)
+		P(folderDunia, Vector3.new(0.18, d, d * rand(0.7, 1)),
+			CFrame.lookAt(pos + n * 0.06, pos + n * 1.06, up) * CFrame.Angles(0, math.pi / 2, 0) * CFrame.Angles(rand(0, 6.28), 0, 0),
+			rgb(246, 249, 255), MAT.Snow, {Shape = Enum.PartType.Cylinder, CastShadow = false})
+	end
+
+	local function gundukan()
+		local pos = titikAcak(8, 80)
+		if not pos then return end
+		local w = rand(3, 8)
+		local h = w * rand(0.35, 0.55)
+		local p = P(folderDunia, Vector3.new(w, h, w * rand(0.8, 1.1)),
+			CFrame.new(pos + Vector3.new(0, -h * 0.15, 0)) * CFrame.Angles(0, rand(0, 6.28), 0),
+			rgb(244, 247, 255), MAT.Snow)
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = p
+	end
+
+	local function manusiaSalju(pos)
+		local a = ambilAnchor()
+		local base = CFrame.lookAt(pos, Vector3.new(a.X, pos.Y, a.Z))
+		local m = Instance.new("Model")
+		m.Name = "Snowman"
+		local putih = rgb(247, 250, 255)
+		local function bola(r, off, warna, bahan)
+			return P(m, Vector3.new(r * 2, r * 2, r * 2), base * CFrame.new(off), warna or putih, bahan or MAT.Snow, {Shape = Enum.PartType.Ball})
+		end
+		bola(2.1, Vector3.new(0, 1.9, 0))
+		bola(1.55, Vector3.new(0, 4.6, 0))
+		bola(1.1, Vector3.new(0, 6.6, 0))
+		local hitam = rgb(25, 25, 30)
+		bola(0.12, Vector3.new(-0.38, 6.85, -1.02), hitam, MAT.SmoothPlastic)
+		bola(0.12, Vector3.new(0.38, 6.85, -1.02), hitam, MAT.SmoothPlastic)
+		for _, y in ipairs({5.0, 4.5, 4.0}) do
+			bola(0.14, Vector3.new(0, y, -1.5), hitam, MAT.SmoothPlastic)
+		end
+		P(m, Vector3.new(1.3, 0.28, 0.28), base * CFrame.new(0, 6.6, -1.6) * CFrame.Angles(0, math.pi / 2, 0), rgb(255, 130, 30), MAT.SmoothPlastic,
+			{Shape = Enum.PartType.Cylinder})
+		P(m, Vector3.new(0.5, 2.7, 2.7), base * CFrame.new(0, 5.75, 0) * CFrame.Angles(0, 0, math.pi / 2), rgb(200, 40, 50), MAT.Fabric,
+			{Shape = Enum.PartType.Cylinder})
+		P(m, Vector3.new(0.2, 2.5, 2.5), base * CFrame.new(0, 7.55, 0) * CFrame.Angles(0, 0, math.pi / 2), hitam, MAT.Fabric,
+			{Shape = Enum.PartType.Cylinder})
+		P(m, Vector3.new(1.4, 1.5, 1.5), base * CFrame.new(0, 8.2, 0) * CFrame.Angles(0, 0, math.pi / 2), hitam, MAT.Fabric,
+			{Shape = Enum.PartType.Cylinder})
+		for _, sisi in ipairs({-1, 1}) do
+			P(m, Vector3.new(0.25, 0.25, 3.2), base * CFrame.new(sisi * 2.2, 5.4, 0) * CFrame.Angles(0, 0, sisi * 0.6) * CFrame.Angles(0, math.rad(90), 0),
+				rgb(90, 62, 40), MAT.Wood)
+		end
+		m.Parent = folderDunia
+	end
+
+	local function apiUnggun(pos)
+		local m = Instance.new("Model")
+		m.Name = "Campfire"
+		for i = 1, 4 do
+			P(m, Vector3.new(3.4, 0.5, 0.5), CFrame.new(pos + Vector3.new(0, 0.4, 0)) * CFrame.Angles(0, i * math.pi / 4, 0.28),
+				rgb(70, 48, 32), MAT.Wood, {Shape = Enum.PartType.Cylinder})
+		end
+		for i = 1, 9 do
+			local ang = i / 9 * math.pi * 2
+			local r = rand(0.45, 0.7)
+			P(m, Vector3.new(r * 2, r * 1.5, r * 2), CFrame.new(pos + Vector3.new(math.cos(ang) * 2.3, 0.3, math.sin(ang) * 2.3)),
+				rgb(110, 112, 120), MAT.Slate, {Shape = Enum.PartType.Ball})
+		end
+		local inti = P(m, Vector3.new(1, 1, 1), CFrame.new(pos + Vector3.new(0, 0.9, 0)), rgb(255, 120, 30), MAT.SmoothPlastic,
+			{Transparency = 1, CastShadow = false})
+		local api = Instance.new("Fire")
+		api.Size = 6
+		api.Heat = 9
+		api.Color = rgb(255, 150, 40)
+		api.SecondaryColor = rgb(255, 60, 0)
+		api.Parent = inti
+		local asap = Instance.new("Smoke")
+		asap.Size = 5
+		asap.Opacity = 0.18
+		asap.RiseVelocity = 4
+		asap.Color = rgb(150, 150, 155)
+		asap.Parent = inti
+		local lampu = Instance.new("PointLight")
+		lampu.Color = rgb(255, 150, 70)
+		lampu.Range = 30
+		lampu.Brightness = 2.6
+		lampu.Parent = inti
+		tambahLampuDenyut(lampu, 2.6, 9, 0.35)
+		m.Parent = folderDunia
+	end
+
+	local function serigala(pusat, radius, kecepatan, arah)
+		local m = Instance.new("Model")
+		m.Name = "Wolf"
+		local bulu, gelap = rgb(228, 232, 240), rgb(150, 158, 172)
+		local bagian, kaki = {}, {}
+		local function add(ukuran, off, warna)
+			local p = P(m, ukuran, CFrame.new(), warna or bulu, MAT.Fabric)
+			table.insert(bagian, {p = p, cf = CFrame.new(off)})
+		end
+		add(Vector3.new(1.7, 1.7, 4.2), Vector3.new(0, 2.5, 0))
+		add(Vector3.new(1.3, 1.3, 1.5), Vector3.new(0, 3.0, -2.6))
+		add(Vector3.new(0.7, 0.6, 1.1), Vector3.new(0, 2.8, -3.6), gelap)
+		add(Vector3.new(0.35, 0.7, 0.3), Vector3.new(-0.45, 3.9, -2.4), gelap)
+		add(Vector3.new(0.35, 0.7, 0.3), Vector3.new(0.45, 3.9, -2.4), gelap)
+		add(Vector3.new(0.6, 0.6, 2.0), Vector3.new(0, 2.9, 3.0))
+		for _, x in ipairs({-0.55, 0.55}) do
+			for _, z in ipairs({-1.5, 1.5}) do
+				local p = P(m, Vector3.new(0.5, 1.9, 0.5), CFrame.new(), gelap, MAT.Fabric)
+				table.insert(kaki, {p = p, hip = Vector3.new(x, 1.9, z), fase = ((x > 0) == (z > 0)) and 0 or math.pi})
+			end
+		end
+		m.Parent = folderDunia
+
+		local sudut = rand(0, 6.28)
+		local yAkhir = pusat.Y
+		local terakhir = 0
+		tambahAnim("dunia", function(dt, t)
+			if not m.Parent then return false end
+			sudut = sudut + arah * kecepatan / radius * dt
+			local x, z = pusat.X + math.cos(sudut) * radius, pusat.Z + math.sin(sudut) * radius
+			if t - terakhir > 0.25 then
+				terakhir = t
+				local g = tanah(x, z)
+				if g then yAkhir = yAkhir + (g.Y - yAkhir) * 0.5 end
+			end
+			local pos = Vector3.new(x, yAkhir, z)
+			local tangen = Vector3.new(-math.sin(sudut) * arah, 0, math.cos(sudut) * arah)
+			local base = CFrame.lookAt(pos, pos + tangen)
+			for _, b in ipairs(bagian) do b.p.CFrame = base * b.cf end
+			for _, k in ipairs(kaki) do
+				local sw = math.sin(t * 6 + k.fase) * 0.5
+				k.p.CFrame = base * CFrame.new(k.hip) * CFrame.Angles(sw, 0, 0) * CFrame.new(0, -0.95, 0)
+			end
+		end)
+	end
+
+	-- Kabut tipis di permukaan tanah
+	local function kabutTanah(warna, rate)
+		local a = ambilAnchor()
+		local g = tanah(a.X, a.Z)
+		local y = (g and g.Y or (a.Y - 3)) + 2
+		local p = P(folderDunia, Vector3.new(170, 1, 170), CFrame.new(a.X, y, a.Z), warna, MAT.SmoothPlastic,
+			{Transparency = 1, CastShadow = false})
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = TEX_LEMBUT
+		e.Color = ColorSequence.new(warna)
+		e.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 16), NumberSequenceKeypoint.new(1, 26)})
+		e.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.88),
+			NumberSequenceKeypoint.new(0.7, 0.9), NumberSequenceKeypoint.new(1, 1),
+		})
+		e.Lifetime = NumberRange.new(9, 13)
+		e.Speed = NumberRange.new(0.5, 1.5)
+		e.Rate = rate
+		e.Rotation = NumberRange.new(0, 360)
+		e.RotSpeed = NumberRange.new(-5, 5)
+		e.LightInfluence = 0.5
+		e.EmissionDirection = Enum.NormalId.Top
+		e.Parent = p
+	end
+
+	-- Aurora: pita cahaya bergelombang di langit
+	local function aurora()
+		local a = ambilAnchor()
+		local hijau, teal, ungu = rgb(70, 255, 170), rgb(60, 230, 220), rgb(180, 110, 255)
+		local pita = {}
+		for r = 1, 2 do
+			local arah = (r == 1) and 0.35 or -0.5
+			for i = 1, 12 do
+				local f = (i - 1) / 11
+				local warna = (f < 0.5) and hijau:Lerp(teal, f * 2) or teal:Lerp(ungu, (f - 0.5) * 2)
+				local p = P(folderDunia, Vector3.new(24, 46, 0.2), CFrame.new(a), rgb(255, 255, 255), MAT.SmoothPlastic,
+					{Transparency = 1, CastShadow = false})
+				for _, sisi in ipairs({Enum.NormalId.Front, Enum.NormalId.Back}) do
+					local sg = Instance.new("SurfaceGui")
+					sg.Face = sisi
+					sg.LightInfluence = 0
+					sg.AlwaysOnTop = false
+					pcall(function() sg.Brightness = 2 end)
+					sg.Parent = p
+					local fr = Instance.new("Frame")
+					fr.Size = UDim2.fromScale(1, 1)
+					fr.BorderSizePixel = 0
+					fr.BackgroundColor3 = warna
+					fr.Parent = sg
+					local g = Instance.new("UIGradient")
+					g.Rotation = 90
+					g.Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.55, 0.78),
+						NumberSequenceKeypoint.new(0.92, 0.3), NumberSequenceKeypoint.new(1, 0.5),
+					})
+					g.Parent = fr
+				end
+				table.insert(pita, {p = p, f = f, r = r, arah = arah})
+			end
+		end
+		tambahAnim("dunia", function(dt, t)
+			for _, s in ipairs(pita) do
+				local sepanjang = Vector3.new(math.cos(s.arah), 0, math.sin(s.arah))
+				local tegak = Vector3.new(-sepanjang.Z, 0, sepanjang.X)
+				local gel = math.sin(t * 0.35 + s.f * 5 + s.r)
+				local pos = a + sepanjang * ((s.f - 0.5) * 260) + tegak * (110 + s.r * 30 + gel * 14)
+					+ Vector3.new(0, 85 + math.sin(t * 0.5 + s.f * 4) * 9, 0)
+				s.p.CFrame = CFrame.lookAt(pos, pos + tegak)
+			end
+		end)
+	end
+
+	----------------------------------------------------------------
+	-- ENTITY: DUNIA FANTASI
+	----------------------------------------------------------------
+	local function pulau(pos, s)
+		local m = Instance.new("Model")
+		m.Name = "FloatingIsland"
+		local bagian = {}
+		local function add(ukuran, cf, warna, bahan, extra)
+			local p = P(m, ukuran, CFrame.new(), warna, bahan, extra)
+			table.insert(bagian, {p = p, cf = cf})
+		end
+		local rotSilinder = CFrame.Angles(0, 0, math.pi / 2)
+		local silinder = {Shape = Enum.PartType.Cylinder}
+		add(Vector3.new(2 * s, 24 * s, 24 * s), CFrame.new(0, 0, 0) * rotSilinder, rgb(92, 170, 86), MAT.Grass, silinder)
+		add(Vector3.new(1.5 * s, 23 * s, 23 * s), CFrame.new(0, -1.75 * s, 0) * rotSilinder, rgb(110, 80, 56), MAT.Ground, silinder)
+		local batu = rgb(96, 98, 112)
+		add(Vector3.new(4 * s, 18 * s, 18 * s), CFrame.new(0, -4.5 * s, 0) * rotSilinder, batu, MAT.Slate, silinder)
+		add(Vector3.new(4 * s, 12 * s, 12 * s), CFrame.new(0, -8.5 * s, 0) * rotSilinder, batu, MAT.Slate, silinder)
+		add(Vector3.new(4 * s, 7 * s, 7 * s), CFrame.new(0, -12.5 * s, 0) * rotSilinder, batu, MAT.Slate, silinder)
+		add(Vector3.new(3 * s, 3 * s, 3 * s), CFrame.new(0, -15.5 * s, 0) * rotSilinder, batu, MAT.Slate, silinder)
+		-- pohon sakura
+		add(Vector3.new(0.9 * s, 5 * s, 0.9 * s), CFrame.new(-3 * s, 3.5 * s, -2 * s), rgb(90, 62, 44), MAT.Wood)
+		add(Vector3.new(6.5 * s, 6.5 * s, 6.5 * s), CFrame.new(-3 * s, 7.5 * s, -2 * s), rgb(255, 150, 200), MAT.SmoothPlastic, {Shape = Enum.PartType.Ball})
+		add(Vector3.new(4.5 * s, 4.5 * s, 4.5 * s), CFrame.new(-1 * s, 9 * s, -3 * s), rgb(255, 175, 215), MAT.SmoothPlastic, {Shape = Enum.PartType.Ball})
+		-- kristal
+		local kr = P(m, Vector3.new(1.6 * s, 5 * s, 1.6 * s), CFrame.new(), rgb(90, 220, 255), MAT.Neon, {Transparency = 0.15, CastShadow = false})
+		table.insert(bagian, {p = kr, cf = CFrame.new(5 * s, 3.5 * s, 3 * s) * CFrame.Angles(0.2, 0.6, 0.15)})
+		local lampu = Instance.new("PointLight")
+		lampu.Color = rgb(90, 220, 255)
+		lampu.Range = 22
+		lampu.Brightness = 2
+		lampu.Parent = kr
+		tambahLampuDenyut(lampu, 2, 1.2, 0.3)
+		m.Parent = folderDunia
+
+		local fase = rand(0, 6.28)
+		tambahAnim("dunia", function(dt, t)
+			if not m.Parent then return false end
+			local base = CFrame.new(pos.X, pos.Y + math.sin(t * 0.5 + fase) * 2, pos.Z) * CFrame.Angles(0, t * 0.03 + fase, 0)
+			for _, b in ipairs(bagian) do b.p.CFrame = base * b.cf end
+		end)
+	end
+
+	local function kristal()
+		local pos = titikAcak(8, 80)
+		if not pos then return end
+		local palet = {rgb(90, 220, 255), rgb(200, 110, 255), rgb(255, 120, 200), rgb(120, 255, 190)}
+		local warna = palet[math.random(1, #palet)]
+		local m = Instance.new("Model")
+		m.Name = "Crystal"
+		for i = 1, math.random(3, 5) do
+			local h = rand(2.5, 7)
+			local p = P(m, Vector3.new(h * 0.28, h, h * 0.28),
+				CFrame.new(pos + Vector3.new(rand(-1.5, 1.5), h * 0.45, rand(-1.5, 1.5)))
+				* CFrame.Angles(rand(-0.35, 0.35), rand(0, 6.28), rand(-0.35, 0.35)),
+				warna, MAT.Neon, {Transparency = 0.18, CastShadow = false})
+			if i == 1 then
+				local l = Instance.new("PointLight")
+				l.Color = warna
+				l.Range = 14
+				l.Brightness = 1.6
+				l.Parent = p
+				tambahLampuDenyut(l, 1.6, 1.4, 0.3)
+			end
+		end
+		m.Parent = folderDunia
+	end
+
+	local function jamur()
+		local pos = titikAcak(6, 70)
+		if not pos then return end
+		local s = rand(0.8, 2.2)
+		local warna = (math.random() < 0.5) and rgb(90, 230, 255) or rgb(220, 120, 255)
+		local m = Instance.new("Model")
+		m.Name = "Mushroom"
+		P(m, Vector3.new(0.5 * s, 1.4 * s, 0.5 * s), CFrame.new(pos + Vector3.new(0, 0.7 * s, 0)), rgb(240, 232, 215), MAT.SmoothPlastic)
+		local topi = P(m, Vector3.new(2.4 * s, 1.3 * s, 2.4 * s), CFrame.new(pos + Vector3.new(0, 1.5 * s, 0)), warna, MAT.Neon,
+			{Transparency = 0.1, CastShadow = false})
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = topi
+		local l = Instance.new("PointLight")
+		l.Color = warna
+		l.Range = 10
+		l.Brightness = 1.2
+		l.Parent = topi
+		tambahLampuDenyut(l, 1.2, 1.0, 0.25)
+		m.Parent = folderDunia
+	end
+
+	local function pohonFantasi()
+		local pos = titikAcak(12, 90)
+		if not pos then return end
+		local s = rand(0.9, 1.7)
+		local m = Instance.new("Model")
+		m.Name = "FantasyTree"
+		P(m, Vector3.new(1.6 * s, 9 * s, 1.6 * s), CFrame.new(pos + Vector3.new(0, 4.5 * s, 0)), rgb(70, 50, 70), MAT.Wood)
+		local daun = {rgb(255, 140, 210), rgb(200, 130, 255), rgb(255, 170, 230)}
+		local offs = {Vector3.new(0, 11, 0), Vector3.new(3.2, 9, 1), Vector3.new(-3, 9.4, -1.2), Vector3.new(0.5, 8.4, -3.2)}
+		for i, o in ipairs(offs) do
+			local d = ((i == 1) and 8 or 6) * s
+			P(m, Vector3.new(d, d, d), CFrame.new(pos + o * s), daun[(i % 3) + 1], MAT.SmoothPlastic, {Shape = Enum.PartType.Ball})
+		end
+		m.Parent = folderDunia
+	end
+
+	local function kunangKunang(jumlah)
+		local a = ambilAnchor()
+		local daftar = {}
+		for _ = 1, jumlah do
+			local p = P(folderDunia, Vector3.new(0.4, 0.4, 0.4), CFrame.new(a), rgb(200, 255, 120), MAT.Neon,
+				{Shape = Enum.PartType.Ball, CastShadow = false})
+			local l = Instance.new("PointLight")
+			l.Color = rgb(200, 255, 120)
+			l.Range = 8
+			l.Brightness = 1.2
+			l.Parent = p
+			local ang, r = rand(0, 6.28), rand(8, 65)
+			table.insert(daftar, {
+				p = p, l = l,
+				cx = a.X + math.cos(ang) * r, cz = a.Z + math.sin(ang) * r, cy = a.Y + rand(1.5, 9),
+				rx = rand(2, 6), ry = rand(0.8, 2.5), s1 = rand(0.2, 0.6), s2 = rand(0.3, 0.8), ph = rand(0, 6.28),
+			})
+		end
+		tambahAnim("dunia", function(dt, t)
+			for _, f in ipairs(daftar) do
+				if not f.p.Parent then return false end
+				f.p.CFrame = CFrame.new(
+					f.cx + math.sin(t * f.s1 + f.ph) * f.rx,
+					f.cy + math.sin(t * f.s2 + f.ph) * f.ry,
+					f.cz + math.cos(t * f.s1 + f.ph) * f.rx)
+				f.l.Brightness = 0.7 + 0.6 * (0.5 + 0.5 * math.sin(t * 3 + f.ph * 3))
+			end
+		end)
+	end
+
+	local function debuSihir()
+		local a = ambilAnchor()
+		local p = P(folderDunia, Vector3.new(150, 30, 150), CFrame.new(a + Vector3.new(0, 14, 0)), rgb(255, 255, 255), MAT.SmoothPlastic,
+			{Transparency = 1, CastShadow = false})
+		local e = Instance.new("ParticleEmitter")
+		e.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, rgb(255, 150, 230)), ColorSequenceKeypoint.new(1, rgb(120, 230, 255))})
+		e.Size = NumberSequence.new(0.35)
+		e.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.2, 0.1),
+			NumberSequenceKeypoint.new(0.8, 0.2), NumberSequenceKeypoint.new(1, 1),
+		})
+		e.LightEmission = 1
+		e.Lifetime = NumberRange.new(6, 9)
+		e.Speed = NumberRange.new(0.5, 2)
+		e.Rate = 22 * kualitas
+		e.Acceleration = Vector3.new(0, 0.4, 0)
+		e.RotSpeed = NumberRange.new(-60, 60)
+		e.Parent = p
+	end
+
+	local function naga(pusat)
+		local m = Instance.new("Model")
+		m.Name = "Dragon"
+		local JUM = 11
+		local seg = {}
+		for i = 1, JUM do
+			local r = (i == 1) and 2.2 or math.max(0.45, 2.0 - (i - 2) * 0.17)
+			local p = P(m, Vector3.new(r * 2, r * 2, r * 2), CFrame.new(), (i == 1) and rgb(88, 40, 150) or rgb(62, 28, 112),
+				MAT.SmoothPlastic, {Shape = Enum.PartType.Ball})
+			table.insert(seg, p)
+		end
+		local mata = {}
+		for _, sisi in ipairs({-1, 1}) do
+			local e = P(m, Vector3.new(0.5, 0.5, 0.5), CFrame.new(), rgb(255, 80, 60), MAT.Neon, {Shape = Enum.PartType.Ball, CastShadow = false})
+			table.insert(mata, {p = e, cf = CFrame.new(sisi * 0.9, 0.5, -1.7)})
+			local tanduk = P(m, Vector3.new(0.35, 1.8, 0.35), CFrame.new(), rgb(230, 220, 200), MAT.SmoothPlastic)
+			table.insert(mata, {p = tanduk, cf = CFrame.new(sisi * 0.9, 1.9, 0.4) * CFrame.Angles(-0.5, 0, sisi * 0.25)})
+		end
+		local lampu = Instance.new("PointLight")
+		lampu.Color = rgb(255, 120, 90)
+		lampu.Range = 20
+		lampu.Brightness = 1.5
+		lampu.Parent = seg[1]
+		local sayap = {}
+		for _, sisi in ipairs({-1, 1}) do
+			local w = P(m, Vector3.new(14, 0.25, 7), CFrame.new(), rgb(120, 40, 140), MAT.SmoothPlastic, {Transparency = 0.12})
+			table.insert(sayap, {p = w, sisi = sisi})
+		end
+		m.Parent = folderDunia
+
+		local R = 70
+		local function jejak(tt)
+			local ang = tt * 0.18
+			return pusat + Vector3.new(math.cos(ang) * R, 55 + math.sin(tt * 0.7) * 6, math.sin(ang) * R)
+		end
+		tambahAnim("dunia", function(dt, t)
+			if not m.Parent then return false end
+			local posisi = {}
+			for i = 1, JUM do posisi[i] = jejak(t - (i - 1) * 0.35) end
+			local depan = jejak(t + 0.1)
+			local cfs = {}
+			for i = 1, JUM do
+				local target = (i == 1) and depan or posisi[i - 1]
+				cfs[i] = CFrame.lookAt(posisi[i], target)
+				seg[i].CFrame = cfs[i]
+			end
+			for _, b in ipairs(mata) do b.p.CFrame = cfs[1] * b.cf end
+			local flap = math.sin(t * 3) * 0.7 + 0.15
+			for _, w in ipairs(sayap) do
+				w.p.CFrame = cfs[3] * CFrame.new(w.sisi * 1.5, 1, 0) * CFrame.Angles(0, 0, w.sisi * flap) * CFrame.new(w.sisi * 7, 0, 0)
+			end
+		end)
+	end
+
+	local function portal()
+		local pos = titikAcak(30, 60)
+		if not pos then return end
+		local a = ambilAnchor()
+		local R = 8
+		local pusat = pos + Vector3.new(0, R + 1.5, 0)
+		local base = CFrame.lookAt(pusat, Vector3.new(a.X, pusat.Y, a.Z))
+		local m = Instance.new("Model")
+		m.Name = "Portal"
+		local neon = {}
+		for i = 1, 28 do
+			local ang = i / 28 * math.pi * 2
+			local rot = CFrame.Angles(0, 0, ang + math.pi / 2)
+			P(m, Vector3.new(2.6, 1.5, 1.8), base * CFrame.new(math.cos(ang) * R, math.sin(ang) * R, 0) * rot, rgb(70, 70, 92), MAT.Slate)
+			local n = P(m, Vector3.new(2.4, 0.4, 0.4), base * CFrame.new(math.cos(ang) * (R - 1), math.sin(ang) * (R - 1), 0) * rot,
+				rgb(190, 110, 255), MAT.Neon, {CastShadow = false})
+			table.insert(neon, n)
+		end
+		local disc = P(m, Vector3.new(0.3, (R - 1.4) * 2, (R - 1.4) * 2), base * CFrame.Angles(0, math.pi / 2, 0), rgb(150, 90, 255), MAT.Neon,
+			{Shape = Enum.PartType.Cylinder, Transparency = 0.55, CastShadow = false})
+		local l = Instance.new("PointLight")
+		l.Color = rgb(170, 110, 255)
+		l.Range = 28
+		l.Brightness = 2.4
+		l.Parent = disc
+		local e = Instance.new("ParticleEmitter")
+		e.Color = ColorSequence.new(rgb(190, 130, 255), rgb(120, 230, 255))
+		e.Size = NumberSequence.new(0.5)
+		e.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.1), NumberSequenceKeypoint.new(1, 1)})
+		e.LightEmission = 1
+		e.Lifetime = NumberRange.new(2, 3.5)
+		e.Speed = NumberRange.new(1, 3)
+		e.Rate = 30
+		e.Parent = disc
+		m.Parent = folderDunia
+		tambahAnim("dunia", function(dt, t)
+			if not m.Parent then return false end
+			disc.Transparency = 0.5 + 0.1 * math.sin(t * 2)
+			l.Brightness = 2.4 + 0.5 * math.sin(t * 2.4)
+			for i, n in ipairs(neon) do
+				n.Transparency = 0.1 + 0.3 * (0.5 + 0.5 * math.sin(t * 3 - i * 0.5))
+			end
+		end)
+	end
+
+	----------------------------------------------------------------
+	-- BANGUN / HAPUS DUNIA
+	----------------------------------------------------------------
+	local function hapusDunia()
+		hapusAnim("dunia")
+		denyut = {}
+		if folderDunia then
+			pcall(function() folderDunia:Destroy() end)
+			folderDunia = nil
+		end
+	end
+
+	local function bangunDunia(kunci)
+		hapusDunia()
+		folderDunia = buatFolder("DoyProject_World")
+		local a = ambilAnchor()
+		local q = kualitas
+
+		if kunci == "winter" or kunci == "aurora" then
+			for _ = 1, math.floor(22 * q) do
+				local pos = titikAcak(14, 95)
+				if pos then pohon(pos, rand(0.8, 1.6)) end
+			end
+			for _ = 1, math.floor(48 * q) do tambalSalju() end
+			for _ = 1, math.floor(14 * q) do gundukan() end
+			for _ = 1, 3 do
+				local pos = titikAcak(12, 40)
+				if pos then manusiaSalju(pos) end
+			end
+			local pu = titikAcak(10, 18)
+			if pu then apiUnggun(pu) end
+			serigala(a, 32, 6, 1)
+			if q >= 1 then serigala(a, 52, 5, -1) end
+			kabutTanah(rgb(225, 235, 250), 7 * q)
+			if kunci == "aurora" then aurora() end
+		elseif kunci == "fantasi" then
+			local mulai = rand(0, 6.28)
+			for i = 1, 3 do
+				local ang = mulai + i * 2.1
+				local r = rand(45, 85)
+				pulau(a + Vector3.new(math.cos(ang) * r, rand(40, 85), math.sin(ang) * r), rand(0.8, 1.3))
+			end
+			for _ = 1, math.floor(12 * q) do kristal() end
+			for _ = 1, math.floor(16 * q) do jamur() end
+			for _ = 1, math.floor(10 * q) do pohonFantasi() end
+			kunangKunang(math.floor(36 * q))
+			debuSihir()
+			naga(a)
+			portal()
+			kabutTanah(rgb(200, 170, 240), 8 * q)
+		end
+
+		if #denyut > 0 then
+			tambahAnim("dunia", function(dt, t)
+				for _, d in ipairs(denyut) do
+					if d.l.Parent then
+						d.l.Brightness = d.base * (1 - d.amp + d.amp * (0.5 + 0.5 * math.sin(t * d.hz + d.ph)) * 2 * 0.5 + d.amp * 0.5)
+					end
+				end
+			end)
+		end
+	end
+
+	----------------------------------------------------------------
+	-- CUACA
+	----------------------------------------------------------------
+	local function hentikanCuaca()
+		hapusAnim("cuaca")
+		if folderCuaca then
+			pcall(function() folderCuaca:Destroy() end)
+			folderCuaca = nil
+		end
+		weatherPart = nil
+		cuacaMode = nil
+	end
+
+	local function mulaiCuaca(mode)
+		hentikanCuaca()
+		local a = ambilAnchor()
+		folderCuaca = buatFolder("DoyProject_Weather")
+		cuacaMode = mode
+		local q = kualitas
+
+		local part = P(folderCuaca, Vector3.new(190, 1, 190), CFrame.new(a + Vector3.new(0, 55, 0)), rgb(255, 255, 255), MAT.SmoothPlastic,
+			{Transparency = 1, CastShadow = false})
+		part.Name = "Emitter"
+		weatherPart = part
+
+		local function emitter(props)
+			local e = Instance.new("ParticleEmitter")
+			e.Texture = TEX_LEMBUT
+			e.EmissionDirection = Enum.NormalId.Bottom
+			e.LockedToPart = false
+			for k, v in pairs(props) do
+				pcall(function() e[k] = v end)
+			end
+			e.Parent = part
+			return e
+		end
+
+		if mode == "salju" then
+			local pudar = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.08, 0.15),
+				NumberSequenceKeypoint.new(0.9, 0.2), NumberSequenceKeypoint.new(1, 1),
+			})
+			emitter({
+				Color = ColorSequence.new(rgb(255, 255, 255)), Size = NumberSequence.new(0.3), Transparency = pudar,
+				Rate = 380 * q, Lifetime = NumberRange.new(7, 9), Speed = NumberRange.new(5, 8),
+				Acceleration = Vector3.new(1.5, 0, 0.8), RotSpeed = NumberRange.new(-40, 40), Rotation = NumberRange.new(0, 360),
+				SpreadAngle = Vector2.new(8, 8), LightInfluence = 0.7, LightEmission = 0.15,
+			})
+			emitter({
+				Color = ColorSequence.new(rgb(240, 247, 255)), Size = NumberSequence.new(0.12), Transparency = pudar,
+				Rate = 650 * q, Lifetime = NumberRange.new(10, 13), Speed = NumberRange.new(3, 5),
+				Acceleration = Vector3.new(2, 0, 1), RotSpeed = NumberRange.new(-60, 60), Rotation = NumberRange.new(0, 360),
+				SpreadAngle = Vector2.new(12, 12), LightInfluence = 0.7, LightEmission = 0.1,
+			})
+		else
+			-- Hujan: partikel memanjang searah gerak. Jika tetes tampak gepeng/horizontal, ubah Squash menjadi negatif.
+			emitter({
+				Color = ColorSequence.new(rgb(170, 190, 215)), Size = NumberSequence.new(2.5),
+				Squash = NumberSequence.new(0.9), Transparency = NumberSequence.new(0.55),
+				Orientation = Enum.ParticleOrientation.VelocityParallel,
+				Rate = 1400 * q, Lifetime = NumberRange.new(0.5, 0.6), Speed = NumberRange.new(110, 130),
+				Acceleration = Vector3.new(6, -40, 3), SpreadAngle = Vector2.new(2, 2), LightInfluence = 0.5,
+			})
+		end
+
+		-- Opsional: area cuaca mengikuti avatar
+		tambahAnim("cuaca", function()
+			if not part.Parent then return false end
+			if ikutiAvatar then
+				local root = getRoot(player.Character)
+				if root then part.CFrame = CFrame.new(root.Position + Vector3.new(0, 55, 0)) end
+			end
+		end)
+	end
+
+	local function petir(kunci, expAsli)
+		local nanti = os.clock() + rand(4, 9)
+		tambahAnim("cuaca", function(dt, t)
+			if presetAktif ~= kunci then return false end
+			if t >= nanti then
+				nanti = t + rand(7, 16)
+				task.spawn(function()
+					for _, jeda in ipairs({0.05, 0.07, 0.05, 0.14}) do
+						if presetAktif ~= kunci then return end
+						Lighting.ExposureCompensation = expAsli + 1.8
+						task.wait(0.05)
+						Lighting.ExposureCompensation = expAsli
+						task.wait(jeda)
+					end
+				end)
+			end
+		end)
+	end
+
+	----------------------------------------------------------------
+	-- TERAPKAN PRESET
+	----------------------------------------------------------------
+	local function terapkanAtmos()
+		local p = PRESET[presetAktif]
+		local dasar = p and p.atmos
+		if kabutOn then
+			local t = {}
+			for k, v in pairs(dasar or {Color = rgb(205, 218, 238), Decay = rgb(95, 110, 145), Glare = 0.12, Offset = 0.05}) do t[k] = v end
+			t.Density = math.max(t.Density or 0, 0.4)
+			t.Haze = math.max(t.Haze or 0, 2.4)
+			setAtmosphere(t)
+		else
+			setAtmosphere(dasar)
+		end
+	end
+
+	local function sinkron()
+		if swSalju then swSalju.set(cuacaMode == "salju") end
+		if swHujan then swHujan.set(cuacaMode == "hujan") end
+		if swKabut then swKabut.set(kabutOn) end
+		if swBloom then swBloom.set(efek.Bloom ~= nil) end
+		if swRays then swRays.set(efek.Rays ~= nil) end
+		if swDof then swDof.set(efek.Dof ~= nil) end
+		if lblAktif then
+			local p = PRESET[presetAktif]
+			lblAktif.Text = "Preset aktif: " .. (p and p.nama or "Normal")
+		end
+	end
+
+	local function terapkanPreset(kunci)
+		presetAktif = kunci
+		hentikanCuaca()
+		hapusDunia()
+		pulihLighting()
+
+		local p = PRESET[kunci]
+		if not p then
+			setEfek("Color", nil, nil)
+			setEfek("Bloom", nil, nil)
+			setEfek("Rays", nil, nil)
+			setEfek("Dof", nil, nil)
+			setAtmosphere(nil)
+			kabutOn = false
+			pulihSky()
+			anchor = nil
+			sinkron()
+			return
+		end
+
+		terapkanLighting(p.light)
+		setEfek("Color", "ColorCorrectionEffect", p.cc)
+		setEfek("Bloom", "BloomEffect", p.bloom)
+		setEfek("Rays", "SunRaysEffect", p.rays)
+		setEfek("Dof", "DepthOfFieldEffect", p.dof)
+		terapkanAtmos()
+		if p.sky then setSky(p.sky) else pulihSky() end
+		if p.cuaca then mulaiCuaca(p.cuaca) end
+		if p.petir then petir(kunci, p.light.ExposureCompensation or 0) end
+		if entityOn and p.dunia then bangunDunia(p.dunia) end
+		sinkron()
+	end
+
+	----------------------------------------------------------------
+	-- UI
+	----------------------------------------------------------------
+	local sPreset = UI.seksi(hal, "Dunia HD Realistis")
+	UI.catatan(sPreset, "Pilih tema dunia. Pencahayaan, atmosfer, post-processing, langit, cuaca, dan entity dipasang sekaligus di sekitar posisimu saat ini.")
+	lblAktif = UI.label(sPreset, "Preset aktif: Normal", 12, C.aksen2, Enum.Font.GothamBold)
+	lblAktif.Size = UDim2.new(1, 0, 0, 18)
+	UI.tambah(sPreset, lblAktif)
+
+	local barisPreset = Instance.new("Frame")
+	barisPreset.Size = UDim2.new(1, 0, 0, 114)
+	barisPreset.BackgroundTransparency = 1
+	local gridPreset = Instance.new("UIGridLayout")
+	gridPreset.CellSize = UDim2.new(1 / 3, -6, 0, 34)
+	gridPreset.CellPadding = UDim2.new(0, 9, 0, 6)
+	gridPreset.SortOrder = Enum.SortOrder.LayoutOrder
+	gridPreset.Parent = barisPreset
+	UI.tambah(sPreset, barisPreset)
+
+	local TOMBOL_PRESET = {
+		{"normal", "Normal", C.input},
+		{"winter", "❄ Winter HD", Color3.fromRGB(75, 133, 190)},
+		{"aurora", "✦ Aurora", Color3.fromRGB(40, 150, 130)},
+		{"fantasi", "✧ Fantasi", Color3.fromRGB(140, 80, 200)},
+		{"senja", "Senja Emas", Color3.fromRGB(200, 120, 70)},
+		{"malam", "Malam Bulan", Color3.fromRGB(60, 80, 150)},
+		{"badai", "⚡ Badai", Color3.fromRGB(85, 95, 115)},
+	}
+	for i, d in ipairs(TOMBOL_PRESET) do
+		local b = UI.tombol(barisPreset, d[2], d[3], 0, 34)
+		b.LayoutOrder = i
+		b.TextSize = 12
+		b.MouseButton1Click:Connect(function()
+			anchor = nil -- pusat dunia baru di posisi sekarang
+			terapkanPreset(d[1])
+		end)
+	end
+
+	local sCuaca = UI.seksi(hal, "Cuaca")
+	swSalju = UI.switch(sCuaca, "Salju (partikel HD)", false, function(on)
+		if on then
+			if swHujan then swHujan.set(false) end
+			mulaiCuaca("salju")
+		elseif cuacaMode == "salju" then
+			hentikanCuaca()
+		end
+	end, Color3.fromRGB(125, 190, 255))
+	swHujan = UI.switch(sCuaca, "Hujan", false, function(on)
+		if on then
+			if swSalju then swSalju.set(false) end
+			mulaiCuaca("hujan")
+		elseif cuacaMode == "hujan" then
+			hentikanCuaca()
+		end
+	end, Color3.fromRGB(95, 155, 235))
+	swKabut = UI.switch(sCuaca, "Kabut atmosfer", false, function(on)
+		kabutOn = on
+		terapkanAtmos()
+	end, Color3.fromRGB(160, 190, 220))
+	UI.switch(sCuaca, "Cuaca mengikuti avatar", true, function(on)
+		ikutiAvatar = on
+	end, C.aksen2)
+	UI.catatan(sCuaca, "Jika dimatikan, area cuaca tetap di lokasi saat diaktifkan. Pakai tombol Pusatkan Ulang bila kamu sudah berjalan jauh.")
+
+	local sEntity = UI.seksi(hal, "Entity dan Dekorasi")
+	UI.switch(sEntity, "Entity dunia (pohon, hewan, naga, dll)", true, function(on)
+		entityOn = on
+		local p = PRESET[presetAktif]
+		if on and p and p.dunia then
+			bangunDunia(p.dunia)
+		else
+			hapusDunia()
+		end
+	end, C.hijau)
+	UI.catatan(sEntity, "Winter: hutan pinus bersalju, manusia salju, api unggun, serigala berjalan, kabut tanah. Aurora: ditambah pita cahaya di langit. Fantasi: pulau melayang, naga terbang, kristal dan jamur bercahaya, kunang-kunang, portal sihir. Entity disebar ke seluruh map dan terisi bertahap dari area terdekat.")
+
+	local barisKualitas = Instance.new("Frame")
+	barisKualitas.Size = UDim2.new(1, 0, 0, 34)
+	barisKualitas.BackgroundTransparency = 1
+	UI.tambah(sEntity, barisKualitas)
+	local OPSI_KUALITAS = {{"Ringan", 0.5}, {"Sedang", 1}, {"Tinggi", 1.6}}
+	for i, o in ipairs(OPSI_KUALITAS) do
+		local b = UI.tombol(barisKualitas, o[1], C.input, 0, 34)
+		b.Size = UDim2.new(1 / 3, -5, 1, 0)
+		b.Position = UDim2.new((i - 1) / 3, (i - 1) * 2, 0, 0)
+		b.TextSize = 12
+		b.MouseButton1Click:Connect(function()
+			kualitas = o[2]
+			if presetAktif ~= "normal" then terapkanPreset(presetAktif) end
+		end)
+	end
+
+	local btnPusat = UI.tombol(sEntity, "Pusatkan Ulang di Posisiku", C.aksen, 0, 34)
+	btnPusat.Size = UDim2.new(1, 0, 0, 34)
+	UI.tambah(sEntity, btnPusat)
+	btnPusat.MouseButton1Click:Connect(function()
+		anchor = nil
+		if presetAktif ~= "normal" then
+			terapkanPreset(presetAktif)
+		elseif cuacaMode then
+			mulaiCuaca(cuacaMode)
+		end
+	end)
+
+	local sLayar = UI.seksi(hal, "Efek Layar")
+	swBloom = UI.switch(sLayar, "Bloom (cahaya lembut)", false, function(on)
+		setEfek("Bloom", "BloomEffect", on and {Intensity = 0.5, Size = 30, Threshold = 1.1} or nil)
+	end, C.aksen2)
+	swRays = UI.switch(sLayar, "Sun Rays (sinar matahari)", false, function(on)
+		setEfek("Rays", "SunRaysEffect", on and {Intensity = 0.1, Spread = 0.8} or nil)
+	end, C.aksen2)
+	swDof = UI.switch(sLayar, "Depth of Field (blur jarak jauh)", false, function(on)
+		setEfek("Dof", "DepthOfFieldEffect", on and {FarIntensity = 0.15, FocusDistance = 60, InFocusRadius = 80, NearIntensity = 0} or nil) 
+	end, C.aksen2)
+
+	local sInfo = UI.seksi(hal, "Informasi")
+	UI.catatan(sInfo, "Semua objek dan perubahan pencahayaan hanya terlihat di client-mu dan dikembalikan ke semula saat memilih Normal atau menutup DoyProject. Beberapa game mengatur ulang Lighting secara berkala, sehingga preset bisa tertimpa; pilih ulang preset jika itu terjadi.")
+
+	cleanupVisualEffects = function()
+		hentikanCuaca()
+		hapusDunia()
+		hapusAnim("cuaca")
+		setEfek("Color", nil, nil)
+		setEfek("Bloom", nil, nil)
+		setEfek("Rays", nil, nil)
+		setEfek("Dof", nil, nil)
+		setAtmosphere(nil)
+		pulihSky()
+		pulihLighting()
+		if animKon then
+			animKon:Disconnect()
+			animKon = nil
+		end
+		animList = {}
+	end
+
+-- ===== UPGRADE GRAFIK: tempel DI DALAM blok GRAFIK HD, setelah fungsi cleanupVisualEffects =====
+do
+	local Terrain = workspace:FindFirstChildOfClass("Terrain")
+	ikutiAvatar = true -- salju/hujan selalu ikut, jadi terasa di seluruh map
+
+	-- Lebih jernih: tanpa blur jauh, kabut lebih tipis
+	for _, p in pairs(PRESET) do
+		p.dof = nil
+		if p.atmos then p.atmos.Density = p.atmos.Density * 0.75 end
+	end
+
+	-- Raycast yang mengabaikan part tembus/tanpa tabrakan
+	tanah = function(x, z, dariY, panjang)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local ex = {}
+		for _, o in ipairs({folderDunia or false, folderCuaca or false, player.Character or false}) do
+			if o then table.insert(ex, o) end
+		end
+		params.FilterDescendantsInstances = ex
+		pcall(function() params.RespectCanCollide = true end)
+		local y = dariY or (ambilAnchor().Y + 60)
+		local r = workspace:Raycast(Vector3.new(x, y, z), Vector3.new(0, -(panjang or 250), 0), params)
+		if not r or r.Material == MAT.Water then return nil end
+		local m = r.Instance:FindFirstAncestorOfClass("Model")
+		if m and m:FindFirstChildOfClass("Humanoid") then return nil end
+		return r.Position, r.Normal
+	end
+
+	-- Batas map dari part yang sudah dimuat (nilai ekstrem dibuang)
+	local function batasMap()
+		local xs, zs, atas = {}, {}, 50
+		for _, o in ipairs(workspace:GetDescendants()) do
+			if o:IsA("BasePart") and o ~= Terrain and o.Anchored and o.Transparency < 1 and o.Size.Magnitude < 3000 then
+				table.insert(xs, o.Position.X)
+				table.insert(zs, o.Position.Z)
+				atas = math.max(atas, math.min(o.Position.Y + o.Size.Y / 2, 1500))
+			end
+		end
+		local pusat = ambilAnchor()
+		local function rentang(t, c)
+			table.sort(t)
+			local lo = t[math.max(1, math.floor(#t * 0.02))] or c
+			local hi = t[math.max(1, math.floor(#t * 0.98))] or c
+			-- minimal 1200 stud (untuk map terrain), maksimal 6000
+			return math.max(math.min(lo, c - 600), c - 3000), math.min(math.max(hi, c + 600), c + 3000)
+		end
+		local x1, x2 = rentang(xs, pusat.X)
+		local z1, z2 = rentang(zs, pusat.Z)
+		return x1, x2, z1, z2, atas + 100
+	end
+
+	local function isiSel(kunci, q)
+		if kunci == "fantasi" then
+			for _ = 1, 2 do kristal() jamur() pohonFantasi() end
+			if math.random() < 0.15 * q then kunangKunang(6) end
+			if math.random() < 0.05 then portal() end
+			if math.random() < 0.08 then pulau(anchor + Vector3.new(0, rand(70, 130), 0), rand(0.8, 1.5)) end
+		else
+			for _ = 1, math.ceil(5 * q) do
+				local p = titikAcak(0, 90)
+				if p then pohon(p, rand(0.8, 1.7)) end
+			end
+			for _ = 1, math.ceil(4 * q) do tambalSalju() end
+			gundukan()
+			local p = titikAcak(5, 50)
+			if p then
+				local r = math.random()
+				if r < 0.08 then manusiaSalju(p)
+				elseif r < 0.11 then apiUnggun(p)
+				elseif r < 0.16 then serigala(p, rand(12, 30), 5, 1) end
+			end
+		end
+	end
+
+	bangunDunia = function(kunci)
+		hapusDunia()
+		folderDunia = buatFolder("DoyProject_World")
+		local q, asal = kualitas, ambilAnchor()
+		local x1, x2, z1, z2, atas = batasMap()
+		local tengah = Vector3.new((x1 + x2) / 2, asal.Y, (z1 + z2) / 2)
+		local lebar = math.max(x2 - x1, z2 - z1)
+
+		-- Efek berat hanya aktif di dekat kamera
+		local jumlah, efekDekat = 0, {}
+		folderDunia.DescendantAdded:Connect(function(o)
+			if o:IsA("BasePart") then jumlah = jumlah + 1 end
+			if o:IsA("Light") or o:IsA("ParticleEmitter") or o:IsA("Fire") or o:IsA("Smoke") then
+				table.insert(efekDekat, o)
+			end
+		end)
+
+		anchor = tengah
+		if kunci == "aurora" then aurora() end
+		if kunci == "fantasi" then
+			for i = 1, 3 do
+				naga(tengah + Vector3.new(math.cos(i * 2.1) * lebar / 4, i * 15, math.sin(i * 2.1) * lebar / 4))
+			end
+		end
+		anchor = asal
+
+		local sisi = math.max(150, math.sqrt((x2 - x1) * (z2 - z1) / (70 * q)))
+		local antre = {}
+		for x = x1 + sisi / 2, x2, sisi do
+			for z = z1 + sisi / 2, z2, sisi do table.insert(antre, {x = x, z = z, coba = 0}) end
+		end
+
+		local jeda, cek = 0, 0
+		tambahAnim("dunia", function(dt, t)
+			local cam = workspace.CurrentCamera.CFrame.Position
+			for _, d in ipairs(denyut) do
+				d.l.Brightness = d.base * (1 + d.amp * math.sin(t * d.hz + d.ph))
+			end
+			if t > cek then
+				cek = t + 0.5
+				for _, e in ipairs(efekDekat) do
+					local p = e.Parent
+					if p and p:IsA("BasePart") then e.Enabled = (p.Position - cam).Magnitude < 260 end
+				end
+			end
+			if t < jeda or #antre == 0 or jumlah > 7000 * q then return end
+			jeda = t + 0.1
+			-- sel terdekat dulu; sel yang belum ter-stream dicoba lagi nanti
+			local pilih, jarak = nil, math.huge
+			for i, s in ipairs(antre) do
+				local j = (s.x - cam.X) ^ 2 + (s.z - cam.Z) ^ 2
+				if s.coba <= t and j < jarak then pilih, jarak = i, j end
+			end
+			if not pilih then return end
+			local s = antre[pilih]
+			local pos = tanah(s.x + rand(-30, 30), s.z + rand(-30, 30), atas, atas + 1000)
+			if not pos then s.coba = t + 5 return end
+			table.remove(antre, pilih)
+			local lama = anchor
+			anchor = pos
+			local ok, err = pcall(isiSel, kunci, q)
+			anchor = lama
+			if not ok then warn("[Grafik] " .. tostring(err)) end
+		end)
+	end
+
+	-- Salju di tanah seluruh map, awan, dan air
+	local balik = {}
+	local function pulihkan()
+		for _, f in ipairs(balik) do pcall(f) end
+		balik = {}
+	end
+	local function ubah(obj, prop, nilai)
+		pcall(function()
+			local lama = obj[prop]
+			obj[prop] = nilai
+			table.insert(balik, function() obj[prop] = lama end)
+		end)
+	end
+
+	local function dekor(kunci)
+		pulihkan()
+		if not PRESET[kunci] or not Terrain then return end
+		local awan = Terrain:FindFirstChildOfClass("Clouds")
+		if not awan then
+			awan = Instance.new("Clouds")
+			awan.Parent = Terrain
+			table.insert(balik, function() awan:Destroy() end)
+		end
+		ubah(awan, "Cover", kunci == "badai" and 0.85 or 0.55)
+		ubah(awan, "Density", kunci == "badai" and 0.8 or 0.35)
+		ubah(Terrain, "WaterReflectance", 1)
+		ubah(Terrain, "WaterTransparency", 0.7)
+
+		if kunci ~= "winter" and kunci ~= "aurora" then return end
+		local putih = Color3.fromRGB(235, 242, 252)
+		for _, m in ipairs({MAT.Grass, MAT.LeafyGrass, MAT.Ground, MAT.Mud, MAT.Sand}) do
+			pcall(function()
+				local lama = Terrain:GetMaterialColor(m)
+				Terrain:SetMaterialColor(m, putih)
+				table.insert(balik, function() Terrain:SetMaterialColor(m, lama) end)
+			end)
+		end
+		for _, o in ipairs(workspace:GetDescendants()) do
+			if o:IsA("BasePart") and o ~= Terrain and o.Material == MAT.Grass
+				and not (folderDunia and o:IsDescendantOf(folderDunia)) then
+				ubah(o, "Material", MAT.Snow)
+				ubah(o, "Color", putih)
+			end
+		end
+	end
+
+	local presetLama = terapkanPreset
+	terapkanPreset = function(kunci)
+		presetLama(kunci)
+		dekor(kunci)
+	end
+	local bersihLama = cleanupVisualEffects
+	cleanupVisualEffects = function()
+		pulihkan()
+		bersihLama()
+	end
+end
+end)()
+
 -- TENTANG: identitas script dan ringkasan modul.
 do
 	local about = UI.seksi(HAL.tentang, "DoyProject")
 	UI.catatan(about, "DoyProject adalah toolkit Roblox dengan antarmuka dark-violet untuk mengelola sapaan otomatis, emote, paket animasi, dan sinkronisasi emote.")
 	local modules = UI.seksi(HAL.tentang, "Modul")
-	UI.catatan(modules, "Beranda — koleksi emote dan paket animasi favorit.\nPengaturan — radius, cooldown, pesan, serta waypoint Auto Sapa.\nSync — meniru emote pemain yang dipilih.\nAnti VCB — kontrol modul tambahan yang tersedia di script.")
+	UI.catatan(modules, "Beranda — koleksi emote dan paket animasi favorit.\nGrafik — cuaca salju/hujan, kabut, preset suasana, dan pencahayaan.\nPengaturan — radius, cooldown, pesan, serta waypoint Auto Sapa.\nSync — meniru emote pemain yang dipilih.\nAnti VCB — kontrol modul tambahan yang tersedia di script.")
 	local build = UI.seksi(HAL.tentang, "Informasi")
-	UI.catatan(build, "Nama aplikasi: DoyProject\nAntarmuka: Midnight Violet")
+	UI.catatan(build, "Nama aplikasi: DoyProject\nAntarmuka: Midnight Violet\nFitur visual: Salju 3D HD, hujan, kabut, Winter HD, senja, malam, dan bloom")
 end
 
 ----------------------------------------------------------------
@@ -3365,6 +4735,7 @@ end
 ----------------------------------------------------------------
 local PAGE = {
 	beranda = "beranda",
+	grafik = "grafik",
 	pengaturan = "utama",
 	sync = "sync",
 	vcb = "vcb",
@@ -3374,6 +4745,7 @@ local PAGE = {
 }
 local JUDUL = {
 	beranda = "Koleksi emote dan animasi favoritmu",
+	grafik = "Atur cuaca, suasana, dan pencahayaan dunia Roblox",
 	pengaturan = "Atur radius, cooldown, pesan, dan waypoint",
 	emote = "Cari dan coba emote dari katalog Roblox",
 	animasi = "Cari dan terapkan paket animasi karakter",
@@ -3603,6 +4975,7 @@ local function cleanup()
 	matikanWaypoint()
 	matikan()
 	stopEmote()
+	pcall(cleanupVisualEffects)
 	pRemoving:Disconnect()
 	pInput:Disconnect()
 	if viewportConnection then
