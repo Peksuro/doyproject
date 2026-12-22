@@ -185,6 +185,7 @@ local DAFTAR_EMOTE = {
 }
 local indexEmote = 1
 local emoteAktif = DAFTAR_EMOTE[indexEmote]
+local emoteSapa = DAFTAR_EMOTE[1] -- khusus Auto Sapa, terpisah dari halaman Emote
 
 -- Pengaturan pencarian katalog
 local HOSTS = { "https://catalog.roblox.com", "https://catalog.roproxy.com" }
@@ -1512,7 +1513,7 @@ local function sapa(target)
 	hadapKe(target)
 
 	-- 2. Emote yang dipilih
-	mainkanEmote(emoteAktif)
+	mainkanEmote(emoteSapa)
 	local track = trackAktif
 
 	-- 3. Chat sapaan
@@ -2931,6 +2932,91 @@ do
 			.. DURASI_EMOTE
 			.. " detik, mengirim sapaan, lalu kembali ke arah semula."
 	)
+
+	-- Pilih emote sapaan langsung dari halaman ini
+	do
+		local se = UI.seksi(hal, "Emote sapaan")
+		local lblDipakai = UI.label(se, "", 13, C.teks, Enum.Font.GothamBold)
+		lblDipakai.Size = UDim2.new(1, 0, 0, 18)
+		UI.tambah(se, lblDipakai)
+
+		local function buatKisi()
+			local f = Instance.new("Frame")
+			f.Size = UDim2.new(1, 0, 0, 0)
+			f.AutomaticSize = Enum.AutomaticSize.Y
+			f.BackgroundTransparency = 1
+			local g = Instance.new("UIGridLayout")
+			g.CellSize = UDim2.new(0.25, -5, 0, 30)
+			g.CellPadding = UDim2.fromOffset(6, 6)
+			g.SortOrder = Enum.SortOrder.LayoutOrder
+			g.Parent = f
+			UI.tambah(se, f)
+			return f
+		end
+
+		local kisiBawaan = buatKisi()
+		UI.catatan(se, "Favorit (tambahkan lewat halaman Emote dengan tombol +Fav):")
+		local kisiFav = buatKisi()
+
+		local tombol = {} -- { tombol, emote }
+
+		local function sama(a, b)
+			if a.assetId or b.assetId then
+				return a.assetId == b.assetId
+			end
+			return a.nama == b.nama
+		end
+
+		local function tandai()
+			lblDipakai.Text = "Dipakai: " .. emoteSapa.nama
+			for _, t in ipairs(tombol) do
+				t[1].BackgroundTransparency = sama(t[2], emoteSapa) and 0 or 0.65
+			end
+		end
+
+		local function tambahTombol(kisi, e, urutan)
+			local b = UI.tombol(kisi, e.nama, C.aksen, 0, 30)
+			b.LayoutOrder = urutan
+			b.TextSize = 12
+			table.insert(tombol, { b, e })
+			b.MouseButton1Click:Connect(function()
+				emoteSapa = e
+				tandai()
+				if e.assetId then
+					task.spawn(resolveAnimId, e.assetId) -- dimuat lebih awal
+				end
+			end)
+		end
+
+		local function bangun()
+			for _, t in ipairs(tombol) do
+				t[1]:Destroy()
+			end
+			table.clear(tombol)
+			for i, e in ipairs(DAFTAR_EMOTE) do
+				tambahTombol(kisiBawaan, e, i)
+			end
+			for i, item in ipairs(Fav.daftar("emote")) do
+				tambahTombol(kisiFav, { nama = item.nama, assetId = item.id }, i)
+			end
+			tandai()
+		end
+
+		local btnCoba = UI.tombol(se, "Coba emote", C.hijau, 0, 32)
+		btnCoba.Size = UDim2.new(1, 0, 0, 32)
+		UI.tambah(se, btnCoba)
+		btnCoba.MouseButton1Click:Connect(function()
+			task.spawn(mainkanEmote, emoteSapa)
+		end)
+
+		-- Segarkan favorit dan pilihan setiap halaman dibuka
+		hal:GetPropertyChangedSignal("Visible"):Connect(function()
+			if hal.Visible then
+				bangun()
+			end
+		end)
+		bangun()
+	end
 
 	local sp = UI.seksi(hal, "Pengaturan")
 	local boxRadius = UI.barisInput(sp, "Radius", RADIUS, "15", "studs")
