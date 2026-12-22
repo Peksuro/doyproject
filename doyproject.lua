@@ -3567,6 +3567,7 @@ end
 
 	for i, info in ipairs({
 		{ "teleport", "Teleport", "Pindah ke posisi pemain" },
+		{ "movement", "Kecepatan & Lompatan", "Atur kecepatan lari dan tinggi lompat" },
 		{ "spectator", "Spectator", "Lihat dari kamera pemain lain" },
 		{ "sync", "Sync Emote", "Tiru emote pemain lain" },
 		{ "tempel", "Tempel", "Piggyback, duduk di kepala, backpack, dll" },
@@ -3770,6 +3771,109 @@ end
 				info.Text = "Teleport ke " .. p.DisplayName
 			end
 		end)
+	end
+
+	----------------------------------------------------------------
+	-- Kecepatan lari & tinggi lompatan
+	----------------------------------------------------------------
+	do
+		local f = halaman.movement
+		local info = UI.info(f, "Atur nilai, lalu tekan Terapkan. Pengaturan tetap aktif setelah respawn.")
+
+		local kecepatanLari = 16
+		local tinggiLompat = 50
+
+		local function buatBaris(teks, nilaiAwal, posisiY, batas)
+			local label = UI.label(f, teks, 13, C.teks, Enum.Font.GothamBold)
+			label.Position = UDim2.new(0, 10, 0, posisiY)
+			label.Size = UDim2.new(1, -20, 0, 20)
+
+			local input = Instance.new("TextBox")
+			input.Size = UDim2.new(1, -20, 0, 36)
+			input.Position = UDim2.new(0, 10, 0, posisiY + 25)
+			input.BackgroundColor3 = C.input
+			input.BorderSizePixel = 0
+			input.TextColor3 = C.teks
+			input.PlaceholderColor3 = C.redup
+			input.Font = Enum.Font.Gotham
+			input.TextSize = 14
+			input.ClearTextOnFocus = false
+			input.Text = tostring(nil or nilaiAwal)
+			input.PlaceholderText = "Masukkan angka (" .. batas .. ")"
+			input.Parent = f
+			Instance.new("UICorner", input).CornerRadius = UDim.new(0, 8)
+			return input
+		end
+
+		local inputLari = buatBaris("Kecepatan Lari (0–100)", kecepatanLari, 42, "0–100")
+		local inputLompat = buatBaris("Tinggi Lompatan (0–100)", tinggiLompat, 125, "0–100")
+
+		local function humanoidSekarang()
+			local char = player.Character
+			return char and char:FindFirstChildOfClass("Humanoid")
+		end
+
+		local function terapkan()
+			local lari = tonumber(inputLari.Text)
+			local lompat = tonumber(inputLompat.Text)
+			if not lari or not lompat or lari < 0 or lari > 100 or lompat < 0 or lompat > 100 then
+				info.Text = "Masukkan angka valid antara 0 sampai 100."
+				return
+			end
+
+			kecepatanLari = lari
+			tinggiLompat = lompat
+			local hum = humanoidSekarang()
+			if not hum then
+				info.Text = "Karakter belum tersedia. Nilai akan diterapkan saat karakter muncul."
+				return
+			end
+
+			hum.WalkSpeed = kecepatanLari
+			if hum.UseJumpPower then
+				hum.JumpPower = tinggiLompat
+			else
+				hum.JumpHeight = tinggiLompat
+			end
+			info.Text = "Diterapkan: kecepatan " .. kecepatanLari .. " | tinggi lompat " .. tinggiLompat .. "."
+		end
+
+		local aksi = UI.barisAksi(f)
+		local btnTerapkan = UI.tombol(aksi, "Terapkan", C.hijau, 0, 34)
+		btnTerapkan.Size = UDim2.new(0.5, -3, 1, 0)
+		local btnReset = UI.tombol(aksi, "Reset", C.input, 0, 34)
+		btnReset.Size = UDim2.new(0.5, -3, 1, 0)
+		btnReset.Position = UDim2.new(0.5, 3, 0, 0)
+
+		btnTerapkan.MouseButton1Click:Connect(terapkan)
+		btnReset.MouseButton1Click:Connect(function()
+			inputLari.Text = "16"
+			inputLompat.Text = "50"
+			kecepatanLari = 16
+			tinggiLompat = 50
+			local hum = humanoidSekarang()
+			if hum then
+				hum.WalkSpeed = kecepatanLari
+				if hum.UseJumpPower then
+					hum.JumpPower = tinggiLompat
+				else
+					hum.JumpHeight = tinggiLompat
+				end
+			end
+			info.Text = "Kecepatan dan lompatan dikembalikan ke nilai default."
+		end)
+
+		table.insert(UI.koneksiPemain, player.CharacterAdded:Connect(function(char)
+			local hum = char:WaitForChild("Humanoid", 10)
+			if hum then
+				hum.WalkSpeed = kecepatanLari
+				if hum.UseJumpPower then
+					hum.JumpPower = tinggiLompat
+				else
+					hum.JumpHeight = tinggiLompat
+				end
+			end
+		end))
 	end
 
 	----------------------------------------------------------------
