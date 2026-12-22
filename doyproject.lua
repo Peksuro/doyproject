@@ -9144,25 +9144,91 @@ end)()
 
 ----------------------------------------------------------------
 -- HALAMAN: PENGGUNA SCRIPT (terlihat oleh semua pengguna)
+-- Menampilkan seluruh username whitelist, termasuk yang offline,
+-- dengan status presensi Roblox seperti halaman Whitelist.
 ----------------------------------------------------------------
 do
 	local hal = HAL.pengguna
-	local sk = UI.seksi(hal, "Pengguna di server ini")
-	local jumlah = UI.label(sk, "Mencari...", 12, C.redup, Enum.Font.GothamBold)
+	local sk = UI.seksi(hal, "Pengguna DoyProject")
+	local jumlah = UI.label(sk, "Memuat daftar pengguna...", 12, C.redup, Enum.Font.GothamBold)
 	jumlah.Size = UDim2.new(1, 0, 0, 18)
 	UI.tambah(sk, jumlah)
 
-	local baris, kunciLama = {}, nil
+	local daftarFrame = Instance.new("Frame")
+	daftarFrame.Name = "DaftarPenggunaDoyProject"
+	daftarFrame.Size = UDim2.new(1, 0, 0, 0)
+	daftarFrame.AutomaticSize = Enum.AutomaticSize.Y
+	daftarFrame.BackgroundTransparency = 1
+	local susun = Instance.new("UIListLayout")
+	susun.Padding = UDim.new(0, 6)
+	susun.SortOrder = Enum.SortOrder.LayoutOrder
+	susun.Parent = daftarFrame
+	UI.tambah(sk, daftarFrame)
+
+	local UserService = svc("UserService")
+	local profil, presensi = {}, {}
+	local sedangCek = false
+	local urutanBaris = {}
+
+	local function usernameUrut()
+		local hasil, terlihat = {}, {}
+		for nama in pairs(WL.daftar or {}) do
+			nama = string.lower(tostring(nama))
+			if nama ~= "" and not terlihat[nama] then
+				terlihat[nama] = true
+				table.insert(hasil, nama)
+			end
+		end
+		local namaSendiri = string.lower(player.Name)
+		if not terlihat[namaSendiri] then
+			table.insert(hasil, namaSendiri)
+		end
+		table.sort(hasil)
+		return hasil
+	end
+
+	local function cariProfil(nama)
+		if profil[nama] then return profil[nama] end
+
+		for _, p in ipairs(Players:GetPlayers()) do
+			if string.lower(p.Name) == nama then
+				profil[nama] = { id = p.UserId, display = p.DisplayName }
+				return profil[nama]
+			end
+		end
+
+		local ok, id = pcall(function()
+			return Players:GetUserIdFromNameAsync(nama)
+		end)
+		if not ok or not id then return nil end
+
+		local data = { id = id, display = nama }
+		local okInfo, info = pcall(function()
+			return UserService:GetUserInfosByUserIdsAsync({ id })
+		end)
+		if okInfo and info and info[1] then
+			data.display = info[1].DisplayName or nama
+		end
+		profil[nama] = data
+		return data
+	end
+
+	local function pemainDiServer(nama)
+		for _, p in ipairs(Players:GetPlayers()) do
+			if string.lower(p.Name) == nama then
+				return p
+			end
+		end
+		return nil
+	end
 
 	local function pakaiScript(p)
-		if p == player then
-			return true
-		end
+		if p == player then return true end
 		local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
 		local animator = hum and hum:FindFirstChildOfClass("Animator")
 		if animator then
-			for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
-				if math.abs(t.Speed - 0.0137) < 0.0005 then
+			for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+				if math.abs(track.Speed - 0.0137) < 0.0005 then
 					return true
 				end
 			end
@@ -9170,61 +9236,87 @@ do
 		return false
 	end
 
-	local function buatBaris(p)
-		local owner = string.lower(p.Name) == string.lower(WL.OWNER)
+	local function statusPengguna(nama)
+		local p = pemainDiServer(nama)
+		if p then
+			if p == player then
+				return "Online • server ini (kamu)", Color3.fromRGB(74, 222, 155), 1
+			end
+			return "Online • server ini", Color3.fromRGB(74, 222, 155), 1
+		end
+
+		local data = profil[nama]
+		local pr = data and presensi[data.id]
+		if pr then
+			if pr.userPresenceType == 0 then
+				return "Offline", C.redup, 3
+			elseif pr.userPresenceType == 2 then
+				local gameName = pr.lastLocation
+				if not gameName or gameName == "" then
+					gameName = "sedang bermain"
+				end
+				return "Online • " .. gameName, Color3.fromRGB(74, 222, 155), 2
+			elseif pr.userPresenceType == 3 then
+				return "Online • Roblox Studio", Color3.fromRGB(74, 222, 155), 2
+			else
+				return "Online • Roblox", Color3.fromRGB(74, 222, 155), 2
+			end
+		end
+		return "Status tidak diketahui", C.redup, 4
+	end
+
+	local function buatBaris(nama, urut)
 		local b = Instance.new("Frame")
-		b.Size = UDim2.new(1, 0, 0, 52)
+		b.Name = "User_" .. nama
+		b.Size = UDim2.new(1, 0, 0, 66)
 		b.BackgroundColor3 = C.kartuItem
 		b.BorderSizePixel = 0
+		b.LayoutOrder = urut
+		b.Parent = daftarFrame
 		Instance.new("UICorner", b).CornerRadius = UDim.new(0, 10)
-		UI.tambah(sk, b)
 
 		local foto = Instance.new("ImageLabel")
-		foto.Size = UDim2.fromOffset(40, 40)
-		foto.Position = UDim2.new(0, 6, 0, 6)
+		foto.Size = UDim2.fromOffset(42, 42)
+		foto.Position = UDim2.new(0, 7, 0, 12)
 		foto.BackgroundColor3 = C.input
 		foto.BorderSizePixel = 0
-		foto.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
+		foto.Image = ""
 		foto.Parent = b
 		Instance.new("UICorner", foto).CornerRadius = UDim.new(1, 0)
 
-		local nama = UI.label(
-			b,
-			p.DisplayName .. (owner and "  [OWNER]" or "") .. (p == player and "  (kamu)" or ""),
-			14,
-			owner and Color3.fromRGB(255, 190, 40) or C.teks,
-			Enum.Font.GothamBold
-		)
-		nama.Position = UDim2.new(0, 56, 0, 8)
-		nama.Size = UDim2.new(1, -206, 0, 18)
-		nama.TextTruncate = Enum.TextTruncate.AtEnd
+		local display = UI.label(b, nama, 13, C.teks, Enum.Font.GothamBold)
+		display.Position = UDim2.new(0, 58, 0, 8)
+		display.Size = UDim2.new(1, -206, 0, 18)
+		display.TextTruncate = Enum.TextTruncate.AtEnd
 
-		local usn = UI.label(b, "@" .. p.Name, 12, C.redup)
-		usn.Position = UDim2.new(0, 56, 0, 27)
-		usn.Size = UDim2.new(1, -206, 0, 16)
+		local usn = UI.label(b, "@" .. nama, 11, C.redup)
+		usn.Position = UDim2.new(0, 58, 0, 26)
+		usn.Size = UDim2.new(1, -206, 0, 15)
 		usn.TextTruncate = Enum.TextTruncate.AtEnd
 
-		if p ~= player then
+		local status = UI.label(b, "Memeriksa status...", 11, C.redup)
+		status.Position = UDim2.new(0, 58, 0, 44)
+		status.Size = UDim2.new(1, -206, 0, 15)
+		status.TextTruncate = Enum.TextTruncate.AtEnd
+
+		local p = pemainDiServer(nama)
+		if p and p ~= player and pakaiScript(p) then
 			local minta = UI.tombol(b, "Tarik", C.hijau, 60, 32)
-			minta.Position = UDim2.new(1, -144, 0, 10)
+			minta.Position = UDim2.new(1, -144, 0, 17)
 			minta.TextSize = 12
 			minta.MouseButton1Click:Connect(function()
-				UI.mintaTarik(p, minta)
+				if UI.mintaTarik then UI.mintaTarik(p, minta) end
 			end)
 
 			local tp = UI.tombol(b, "Teleport", C.aksen, 72, 32)
-			tp.Position = UDim2.new(1, -78, 0, 10)
+			tp.Position = UDim2.new(1, -78, 0, 17)
 			tp.TextSize = 12
 			tp.MouseButton1Click:Connect(function()
 				local char = player.Character
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				local tujuan = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-				if not (hum and tujuan) then
-					return
-				end
-				if UI.hentikanTempel then
-					UI.hentikanTempel()
-				end
+				if not (hum and tujuan) then return end
+				if UI.hentikanTempel then UI.hentikanTempel() end
 				if hum.SeatPart then
 					hum.Sit = false
 					task.wait(0.1)
@@ -9232,35 +9324,125 @@ do
 				char:PivotTo(tujuan.CFrame * CFrame.new(0, 0, 4))
 			end)
 		end
-		return b
+
+		task.spawn(function()
+			local data = cariProfil(nama)
+			if not b.Parent then return end
+			if data then
+				display.Text = data.display or nama
+				foto.Image = "rbxthumb://type=AvatarHeadShot&id=" .. data.id .. "&w=150&h=150"
+			else
+				display.Text = nama .. " (profil tidak ditemukan)"
+			end
+
+		end)
+
+		return { frame = b, status = status, nama = nama }
 	end
 
-	local function segarkan()
-		local daftar, kunci = {}, ""
-		for _, p in ipairs(Players:GetPlayers()) do
-			if pakaiScript(p) then
-				table.insert(daftar, p)
-				kunci ..= p.UserId .. ","
+	local function perbaruiLabel()
+		local online, offline, tidakDiketahui = 0, 0, 0
+		for i, item in ipairs(urutanBaris) do
+			local teks, warna, kelompok = statusPengguna(item.nama)
+			item.status.Text = teks
+			item.status.TextColor3 = warna
+			item.frame.LayoutOrder = kelompok * 10000 + i
+			if kelompok == 1 or kelompok == 2 then
+				online += 1
+			elseif kelompok == 3 then
+				offline += 1
+			else
+				tidakDiketahui += 1
 			end
 		end
-		if kunci == kunciLama then
-			return
-		end
-		kunciLama = kunci
-		for _, b in ipairs(baris) do
-			b:Destroy()
-		end
-		table.clear(baris)
-		for _, p in ipairs(daftar) do
-			table.insert(baris, buatBaris(p))
-		end
-		jumlah.Text = #daftar .. " pengguna terdeteksi"
+		jumlah.Text = "Total: " .. #urutanBaris .. "  •  Online: " .. online
+			.. "  •  Offline: " .. offline
+			.. (tidakDiketahui > 0 and ("  •  Belum diketahui: " .. tidakDiketahui) or "")
 	end
+
+	local function cekPresensi()
+		local req = (syn and syn.request) or request or http_request or (http and http.request)
+		if sedangCek then return end
+		sedangCek = true
+
+		task.spawn(function()
+			local ids = {}
+			for _, nama in ipairs(usernameUrut()) do
+				local data = cariProfil(nama)
+				if data and data.id then
+					table.insert(ids, data.id)
+				end
+			end
+
+			if req and #ids > 0 then
+				-- Endpoint menerima daftar userId; pecah menjadi kelompok kecil.
+				for awal = 1, #ids, 50 do
+					local kelompok = {}
+					for i = awal, math.min(awal + 49, #ids) do
+						table.insert(kelompok, ids[i])
+					end
+					local berhasil = false
+					for _, host in ipairs({ "https://presence.roblox.com", "https://presence.roproxy.com" }) do
+						local ok, res = pcall(req, {
+							Url = host .. "/v1/presence/users",
+							Method = "POST",
+							Headers = { ["Content-Type"] = "application/json" },
+							Body = HttpService:JSONEncode({ userIds = kelompok }),
+						})
+						if ok and type(res) == "table" and res.StatusCode == 200 then
+							local sah, isiData = pcall(function()
+								return HttpService:JSONDecode(res.Body)
+							end)
+							if sah and isiData and isiData.userPresences then
+								for _, pr in ipairs(isiData.userPresences) do
+									presensi[pr.userId] = pr
+								end
+								berhasil = true
+								break
+							end
+						end
+					end
+					if not berhasil then
+						break
+					end
+				end
+			end
+
+			sedangCek = false
+			perbaruiLabel()
+		end)
+	end
+
+	local function bangunDaftar()
+		for _, c in ipairs(daftarFrame:GetChildren()) do
+			if c:IsA("GuiObject") then c:Destroy() end
+		end
+		table.clear(urutanBaris)
+
+		local namaSemua = usernameUrut()
+		for i, nama in ipairs(namaSemua) do
+			table.insert(urutanBaris, buatBaris(nama, i))
+		end
+		perbaruiLabel()
+		cekPresensi()
+	end
+
+	bangunDaftar()
 
 	task.spawn(function()
 		while hal.Parent do
-			pcall(segarkan)
-			task.wait(1.5)
+			task.wait(30)
+			if hal.Parent then
+				cekPresensi()
+				perbaruiLabel()
+			end
+		end
+	end)
+
+	hal:GetPropertyChangedSignal("Visible"):Connect(function()
+		if hal.Visible then
+			cekPresensi()
+			perbaruiLabel()
 		end
 	end)
 end
