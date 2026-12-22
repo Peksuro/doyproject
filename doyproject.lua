@@ -2480,6 +2480,7 @@ subLogo.Position = UDim2.new(0, 14, 0, 33)
 local NAV = {
 	{ key = "beranda", teks = "⌂   Beranda" },
 	{ key = "grafik", teks = "❄   Grafik" },
+	{ key = "autosapa", teks = "👋  Auto Sapa" },
 	{ key = "pengaturan", teks = "⚙   Pengaturan" },
 	{ key = "movement", teks = "➤   Movement" },
 	{ key = "gerobak", teks = "🛒  Gerobak" },
@@ -2499,12 +2500,14 @@ indikatorNav.ZIndex = 3
 indikatorNav.Parent = sidebar
 Instance.new("UICorner", indikatorNav).CornerRadius = UDim.new(1, 0)
 
+local JARAK_NAV = math.min(48, math.floor((H - HEAD_H - 76) / #NAV))
+indikatorNav.Size = UDim2.new(0, 4, 0, JARAK_NAV - 22)
 for i, n in ipairs(NAV) do
-	local y = HEAD_H + 16 + (i - 1) * 48
+	local y = HEAD_H + 16 + (i - 1) * JARAK_NAV
 	NAVY[n.key] = y
 
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, -18, 0, 42)
+	b.Size = UDim2.new(1, -18, 0, JARAK_NAV - 4)
 	b.Position = UDim2.new(0, 9, 0, y)
 	b.BackgroundColor3 = C.aksen
 	b.BackgroundTransparency = 1
@@ -2896,7 +2899,8 @@ end
 
 HAL.beranda = halamanBebas()
 HAL.grafik = halamanGulir()
-HAL.utama = halamanGulir() -- halaman pengaturan Auto Sapa
+HAL.utama = halamanGulir() -- halaman Auto Sapa
+HAL.setelan = halamanGulir() -- halaman Pengaturan
 HAL.emote = halamanBebas()
 HAL.animasi = halamanBebas()
 HAL.movement = halamanBebas()
@@ -2906,7 +2910,7 @@ if WL.owner then
 end
 
 ----------------------------------------------------------------
--- HALAMAN: PENGATURAN AUTO SAPA
+-- HALAMAN: AUTO SAPA
 ----------------------------------------------------------------
 do
 	local hal = HAL.utama
@@ -6956,7 +6960,8 @@ end
 local PAGE = {
 	beranda = "beranda",
 	grafik = "grafik",
-	pengaturan = "utama",
+	autosapa = "utama",
+	pengaturan = "setelan",
 	movement = "movement",
 	emote = "emote",
 	animasi = "animasi",
@@ -6964,7 +6969,8 @@ local PAGE = {
 local JUDUL = {
 	beranda = "Koleksi emote dan animasi favoritmu",
 	grafik = "Atur cuaca, suasana, dan pencahayaan dunia Roblox",
-	pengaturan = "Atur radius, cooldown, pesan, dan waypoint",
+	autosapa = "Atur radius, cooldown, pesan, dan waypoint",
+	pengaturan = "Atur tampilan nametag",
 	emote = "Cari dan coba emote dari katalog Roblox",
 	animasi = "Cari dan terapkan paket animasi karakter",
 	movement = "Teleport, spectator, dan sync emote",
@@ -8037,12 +8043,83 @@ do
 	end
 end
 
+----------------------------------------------------------------
+-- HALAMAN: PENGATURAN (sembunyikan nametag, hanya di layar sendiri)
+----------------------------------------------------------------
+do
+	local sembunyiSendiri, sembunyiLain = false, false
+	local jalan = true
+	local asli = setmetatable({}, { __mode = "k" }) -- nilai sebelum disembunyikan
+
+	local function atur(obj, properti, nilaiSembunyi, sembunyi)
+		local simpanan = asli[obj]
+		if sembunyi then
+			if not simpanan then
+				asli[obj] = { properti, obj[properti] }
+			end
+			obj[properti] = nilaiSembunyi
+		elseif simpanan then
+			obj[simpanan[1]] = simpanan[2]
+			asli[obj] = nil
+		end
+	end
+
+	local function perbarui()
+		for _, p in ipairs(Players:GetPlayers()) do
+			local char = p.Character
+			if char then
+				local sembunyi
+				if p == player then
+					sembunyi = sembunyiSendiri
+				else
+					sembunyi = sembunyiLain
+				end
+				for _, obj in ipairs(char:GetDescendants()) do
+					if obj:IsA("Humanoid") then
+						atur(obj, "DisplayDistanceType", Enum.HumanoidDisplayDistanceType.None, sembunyi)
+					elseif obj:IsA("BillboardGui") and obj.Name ~= "DoyProjectLogo" then
+						-- nametag/title buatan game
+						atur(obj, "Enabled", false, sembunyi)
+					end
+				end
+			end
+		end
+	end
+
+	local sk = UI.seksi(HAL.setelan, "Nametag")
+	UI.switch(sk, "Sembunyikan nametag sendiri", false, function(nyala)
+		sembunyiSendiri = nyala
+		pcall(perbarui)
+	end, C.hijau)
+	UI.switch(sk, "Sembunyikan nametag pemain lain", false, function(nyala)
+		sembunyiLain = nyala
+		pcall(perbarui)
+	end, C.hijau)
+	UI.catatan(sk, "Hanya berlaku di layarmu. Pemain lain tetap melihat nametag seperti biasa.")
+
+	task.spawn(function()
+		while jalan do
+			if sembunyiSendiri or sembunyiLain then
+				pcall(perbarui)
+			end
+			task.wait(0.5)
+		end
+	end)
+
+	function UI.bersihkanNametag()
+		jalan = false
+		sembunyiSendiri, sembunyiLain = false, false
+		pcall(perbarui)
+	end
+end
+
 -- Cleanup total (tombol X atau eksekusi ulang)
 local function cleanup()
 	aktif = false
 	Anim.bersihkan()
 	Sync.bersihkan()
 	UI.bersihkanLogo()
+	UI.bersihkanNametag()
 	matikanWaypoint()
 	matikan()
 	stopEmote()
