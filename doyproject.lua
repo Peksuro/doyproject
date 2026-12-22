@@ -1250,7 +1250,7 @@ do
 		for _, tt in ipairs(tAnimator:GetPlayingAnimationTracks()) do
 			local anim = tt.Animation
 			local id = anim and angkaId(anim.AnimationId)
-			if id and not kecuali[id] and tt.IsPlaying and math.abs(tt.Speed - 0.0137) > 0.0005 then
+			if id and not kecuali[id] and tt.IsPlaying and math.abs(tt.Speed - 0.0137) > 0.0005 and math.abs(tt.Speed - 0.0173) > 0.0005 and not (tt.Speed > 1.99 and (id == "507770453" or id == "128853357")) then
 				sedangMain[tt] = true
 				local saya = cermin[tt]
 				if not saya then
@@ -8113,12 +8113,250 @@ do
 	UI.catatan(sk, "Hanya di layarmu. Pengguna lain tetap melihat semua logo, termasuk logomu.")
 end
 
+----------------------------------------------------------------
+-- TARIK PENGGUNA (khusus owner)
+-- Owner menyalakan penanda animasi; pengguna lain membacanya, lalu
+-- langsung memindahkan karakternya sendiri ke posisi owner.
+----------------------------------------------------------------
+do
+	local KODE_TARIK = 0.0173
+	local jalan, tadiAktif = true, false
+	local sinyal, kotak = nil, nil
+
+	-- Kode kecepatan khusus untuk menarik satu pemain tertentu
+	local function kodeUntuk(p)
+		return 2 + (p.UserId % 997) * 0.001
+	end
+
+	local function tutupKotak()
+		if kotak then
+			kotak:Destroy()
+			kotak = nil
+		end
+	end
+
+	local function animatorDari(p)
+		local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+		return hum and hum:FindFirstChildOfClass("Animator"), hum
+	end
+
+	local function pindahKe(owner)
+		local char = player.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local tujuan = owner.Character and owner.Character:FindFirstChild("HumanoidRootPart")
+		if not (hum and tujuan) or hum.Health <= 0 then
+			return
+		end
+		if UI.hentikanTempel then
+			UI.hentikanTempel()
+		end
+		if hum.SeatPart then
+			hum.Sit = false
+			task.wait(0.1)
+		end
+		-- disebar melingkar agar tidak menumpuk
+		local sudut = math.random() * math.pi * 2
+		char:PivotTo(tujuan.CFrame * CFrame.new(math.cos(sudut) * 5, 0, math.sin(sudut) * 5))
+	end
+
+	-- Pemberitahuan singkat agar pengguna tahu kenapa karakternya berpindah
+	local function beriTahu(owner)
+		tutupKotak()
+		local l = UI.label(gui, "Kamu ditarik oleh " .. owner.DisplayName .. " (owner)", 13, C.teks, Enum.Font.GothamBold)
+		l.Size = UDim2.fromOffset(260, 34)
+		l.Position = UDim2.new(0.5, -130, 0, 70)
+		l.BackgroundColor3 = C.side
+		l.BackgroundTransparency = 0.1
+		l.TextXAlignment = Enum.TextXAlignment.Center
+		l.TextWrapped = true
+		l.ZIndex = 60
+		Instance.new("UICorner", l).CornerRadius = UDim.new(0, 10)
+		kotak = l
+		task.delay(4, function()
+			if kotak == l then
+				tutupKotak()
+			end
+		end)
+	end
+
+	-- Pengguna biasa: pantau panggilan dari akun owner saja
+	if not WL.owner then
+		task.spawn(function()
+			while jalan do
+				pcall(function()
+					local owner, aktifTarik = nil, false
+					for _, p in ipairs(Players:GetPlayers()) do
+						if string.lower(p.Name) == string.lower(WL.OWNER) then
+							owner = p
+						end
+					end
+					local animator = owner and animatorDari(owner)
+					if animator then
+						for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+							if
+								math.abs(t.Speed - KODE_TARIK) < 0.0005
+								or math.abs(t.Speed - kodeUntuk(player)) < 0.0004
+							then
+								aktifTarik = true
+							end
+						end
+					end
+					if aktifTarik and not tadiAktif then
+						beriTahu(owner)
+						task.spawn(pindahKe, owner)
+					end
+					tadiAktif = aktifTarik
+				end)
+				task.wait(0.3)
+			end
+		end)
+
+	else
+		local sk = UI.seksi(HAL.whitelist, "Tarik pengguna")
+		local btn = UI.tombol(sk, "Tarik semua pengguna ke sini", C.hijau, 0, 34)
+		btn.Size = UDim2.new(1, 0, 0, 34)
+		UI.tambah(sk, btn)
+		UI.catatan(sk, "Pengguna script di server ini langsung ditarik ke posisimu.")
+		local function panggil(kode, tombol, teksAsli)
+			if sinyal then
+				return -- panggilan sebelumnya masih berjalan
+			end
+			local animator, hum = animatorDari(player)
+			if not animator then
+				return
+			end
+			local a = Instance.new("Animation")
+			a.AnimationId = hum.RigType == Enum.HumanoidRigType.R15 and "rbxassetid://507770453"
+				or "rbxassetid://128853357"
+			sinyal = animator:LoadAnimation(a)
+			sinyal.Priority = Enum.AnimationPriority.Core
+			sinyal.Looped = true
+			sinyal:Play(0, 0.001, kode)
+			tombol.Text = "Memanggil..."
+			task.delay(3, function()
+				if sinyal then
+					sinyal:Stop(0)
+					sinyal = nil
+				end
+				if tombol.Parent then
+					tombol.Text = teksAsli
+				end
+			end)
+		end
+
+		btn.MouseButton1Click:Connect(function()
+			panggil(KODE_TARIK, btn, "Tarik semua pengguna ke sini")
+		end)
+
+		-- Daftar pengguna script di server, masing-masing dengan tombol Tarik
+		local daftar = Instance.new("Frame")
+		daftar.Size = UDim2.new(1, 0, 0, 0)
+		daftar.AutomaticSize = Enum.AutomaticSize.Y
+		daftar.BackgroundTransparency = 1
+		local susun = Instance.new("UIListLayout")
+		susun.Padding = UDim.new(0, 6)
+		susun.SortOrder = Enum.SortOrder.Name
+		susun.Parent = daftar
+		UI.tambah(sk, daftar)
+
+		local function pakaiScript(p)
+			local animator = animatorDari(p)
+			if animator then
+				for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+					if math.abs(t.Speed - 0.0137) < 0.0005 then
+						return true
+					end
+				end
+			end
+			return false
+		end
+
+		local kunciLama = nil
+		local function segarkan()
+			local pengguna, kunci = {}, ""
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= player and pakaiScript(p) then
+					table.insert(pengguna, p)
+					kunci ..= p.UserId .. ","
+				end
+			end
+			if kunci == kunciLama then
+				return
+			end
+			kunciLama = kunci
+
+			for _, c in ipairs(daftar:GetChildren()) do
+				if c:IsA("GuiObject") then
+					c:Destroy()
+				end
+			end
+
+			if #pengguna == 0 then
+				local kosong = UI.label(daftar, "Belum ada pengguna script terdeteksi.", 12, C.redup)
+				kosong.Size = UDim2.new(1, 0, 0, 24)
+				return
+			end
+
+			for _, p in ipairs(pengguna) do
+				local baris = Instance.new("Frame")
+				baris.Name = string.lower(p.DisplayName)
+				baris.Size = UDim2.new(1, 0, 0, 48)
+				baris.BackgroundColor3 = C.kartuItem
+				baris.BorderSizePixel = 0
+				baris.Parent = daftar
+				Instance.new("UICorner", baris).CornerRadius = UDim.new(0, 10)
+
+				local foto = Instance.new("ImageLabel")
+				foto.Size = UDim2.fromOffset(38, 38)
+				foto.Position = UDim2.new(0, 5, 0, 5)
+				foto.BackgroundColor3 = C.input
+				foto.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
+				foto.Parent = baris
+				Instance.new("UICorner", foto).CornerRadius = UDim.new(1, 0)
+
+				local nama = UI.label(baris, p.DisplayName, 13, C.teks, Enum.Font.GothamBold)
+				nama.Position = UDim2.new(0, 52, 0, 6)
+				nama.Size = UDim2.new(1, -136, 0, 18)
+				nama.TextTruncate = Enum.TextTruncate.AtEnd
+
+				local usn = UI.label(baris, "@" .. p.Name, 11, C.redup)
+				usn.Position = UDim2.new(0, 52, 0, 25)
+				usn.Size = UDim2.new(1, -136, 0, 16)
+				usn.TextTruncate = Enum.TextTruncate.AtEnd
+
+				local tarik = UI.tombol(baris, "Tarik", C.hijau, 72, 32)
+				tarik.Position = UDim2.new(1, -78, 0, 8)
+				tarik.MouseButton1Click:Connect(function()
+					panggil(kodeUntuk(p), tarik, "Tarik")
+				end)
+			end
+		end
+
+		task.spawn(function()
+			while jalan do
+				pcall(segarkan)
+				task.wait(1.5)
+			end
+		end)
+	end
+
+	function UI.bersihkanTarik()
+		jalan = false
+		tutupKotak()
+		if sinyal then
+			sinyal:Stop(0)
+			sinyal = nil
+		end
+	end
+end
+
 -- Cleanup total (tombol X atau eksekusi ulang)
 local function cleanup()
 	aktif = false
 	Anim.bersihkan()
 	Sync.bersihkan()
 	UI.bersihkanLogo()
+	UI.bersihkanTarik()
 	matikanWaypoint()
 	matikan()
 	stopEmote()
