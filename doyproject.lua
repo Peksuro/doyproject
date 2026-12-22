@@ -8788,6 +8788,18 @@ end
 			w.C0 = CFrame.new(0, pasang[2], 0)
 			w.Parent = gagang
 		end
+		local ujung, pangkal = Instance.new("Attachment"), Instance.new("Attachment")
+		ujung.Position, pangkal.Position = Vector3.new(0, 1.8, 0), Vector3.new(0, -1.8, 0)
+		ujung.Parent, pangkal.Parent = bilah, bilah
+		local jejak = Instance.new("Trail")
+		jejak.Name = "Jejak"
+		jejak.Attachment0, jejak.Attachment1 = ujung, pangkal
+		jejak.Color = ColorSequence.new(Color3.new(1, 1, 1), C.aksen2)
+		jejak.Transparency = NumberSequence.new(0.15, 1)
+		jejak.Lifetime = 0.22
+		jejak.LightEmission = 1
+		jejak.Enabled = false
+		jejak.Parent = bilah
 		las = Instance.new("Weld")
 		las.Part0 = tangan
 		las.Part1 = gagang
@@ -8801,13 +8813,15 @@ end
 		if not las then
 			return
 		end
-		local w = las
-		FX.tween(w, TweenInfo.new(0.12), { C0 = C0_DIAM * CFrame.Angles(math.rad(-110), 0, 0) })
-		task.delay(0.18, function()
-			if w.Parent then
-				FX.tween(w, TweenInfo.new(0.25), { C0 = C0_DIAM })
-			end
-		end)
+		local jejak = pedang and pedang:FindFirstChild("Jejak", true)
+		if jejak then
+			jejak.Enabled = true
+			task.delay(1.5, function()
+				if jejak.Parent then
+					jejak.Enabled = false
+				end
+			end)
+		end
 	end
 
 	local function terpental(owner)
@@ -8890,30 +8904,116 @@ end
 	-- Animasi pada karakter sendiri direplikasi Roblox, jadi terlihat semua pemain
 	local pose = nil
 
-	local function gerak(idR15, idR6, prioritas, ulang)
+	local jalur, pemilikJalur = {}, nil -- track dipakai ulang agar tidak menumpuk
+
+	local function muat(idR15, idR6, prioritas, ulang)
 		local hum = humDari(player)
 		local animator = hum and hum:FindFirstChildOfClass("Animator")
 		if not animator then
 			return nil
 		end
-		local ok, t = pcall(function()
-			local a = Instance.new("Animation")
-			a.AnimationId = "rbxassetid://" .. (hum.RigType == Enum.HumanoidRigType.R15 and idR15 or idR6)
-			local t = animator:LoadAnimation(a)
-			t.Priority = prioritas
-			t.Looped = ulang
-			t:Play(0.1)
-			return t
+		if animator ~= pemilikJalur then
+			jalur, pemilikJalur = {}, animator
+		end
+		local id = hum.RigType == Enum.HumanoidRigType.R15 and idR15 or idR6
+		if not jalur[id] then
+			local ok, hasil = pcall(function()
+				local a = Instance.new("Animation")
+				a.AnimationId = "rbxassetid://" .. id
+				return animator:LoadAnimation(a)
+			end)
+			if not ok then
+				warn("[Pedang] animasi " .. id .. " gagal dimuat: " .. tostring(hasil))
+				return nil
+			end
+			hasil.Priority = prioritas
+			hasil.Looped = ulang
+			jalur[id] = hasil
+		end
+		return jalur[id]
+	end
+
+	local function muatPose()
+		return muat("507768375", "182393478", Enum.AnimationPriority.Action, true)
+	end
+	local function muatTebas()
+		return muat("522635514", "129967390", Enum.AnimationPriority.Action2, false)
+	end
+	-- Emote tebasan dari katalog Roblox (khusus avatar R15)
+	local emoteId, status, sedangMain, mencari = nil, nil, false, false
+
+	local function lapor(teks)
+		if status then
+			status.Text = teks
+		end
+		warn("[Pedang] " .. teks)
+	end
+
+	local function cariBerserker()
+		if emoteId or mencari then
+			return
+		end
+		mencari = true
+		lapor("Mencari emote Sword Aura Berserker Heavy...")
+		for _, kata in ipairs({ "Sword Aura Berserker Heavy", "Sword Aura Berserker", "Berserker Heavy" }) do
+			local ok, hasil = pcall(cariEmote, kata)
+			for _, e in ipairs(ok and hasil or {}) do
+				local nama = string.lower(e.nama)
+				-- hanya terima nama yang cocok, jangan ambil emote sembarang
+				if not emoteId and nama:find("berser", 1, true) and (nama:find("sword", 1, true) or nama:find("heavy", 1, true)) then
+					emoteId = e.id
+					lapor("Emote dipakai: " .. e.nama)
+				end
+			end
+			if emoteId then
+				break
+			end
+		end
+		mencari = false
+		if not emoteId then
+			lapor("Emote tidak ditemukan. Isi ID emote secara manual.")
+		end
+	end
+
+	local function mainkanTebasan()
+		local hum = humDari(player)
+		if not hum then
+			return
+		end
+		local t = nil
+		if emoteId and hum.RigType == Enum.HumanoidRigType.R15 then
+			local ok, animId = pcall(resolveAnimId, emoteId)
+			local nomor = ok and animId and string.match(animId, "%d+$")
+			if nomor then
+				t = muat(nomor, nomor, Enum.AnimationPriority.Action4, false)
+			end
+		end
+		t = t or muatTebas() -- cadangan: tebasan bawaan Roblox
+		if not t then
+			return
+		end
+		stopEmote()
+		sedangMain = true
+		t.Looped = false
+		t:Play(0.15)
+		-- tunggu sampai selesai (maksimal 4 detik) agar gerakan tidak terpotong
+		task.spawn(function()
+			local mulai = os.clock()
+			task.wait(0.3)
+			while t.IsPlaying and os.clock() - mulai < 4 do
+				task.wait(0.05)
+			end
+			t:Stop(0.2)
+			sedangMain = false
 		end)
-		return ok and t or nil
 	end
 
 	local function tebas()
-		if sinyalTebas or not sinyalPegang then
+		if sinyalTebas or sedangMain or not sinyalPegang then
 			return
 		end
 		sinyalTebas = sinyal("507770818", "129423131", KODE_TEBAS)
-		gerak("522635514", "129967390", Enum.AnimationPriority.Action2, false)
+		task.spawn(mainkanTebasan)
 		task.delay(0.6, function()
 			hentikan(sinyalTebas)
 			sinyalTebas = nil
@@ -8948,7 +9048,12 @@ end
 			if not sinyalPegang then
 				return false
 			end
-			pose = gerak("507768375", "182393478", Enum.AnimationPriority.Action, true)
+			muatTebas() -- dimuat lebih awal agar tebasan pertama tidak telat
+			task.spawn(cariBerserker)
+			pose = muatPose()
+			if pose then
+				pose:Play(0.15)
+			end
 			tombolTebas = UI.tombol(gui, "⚔ Tebas", C.merah, 96, 44)
 			tombolTebas.Position = UDim2.new(1, -116, 0.5, -22)
 			tombolTebas.ZIndex = 50
@@ -8959,6 +9064,17 @@ end
 				end
 			end)
 		end, C.hijau)
+		local kotakId = UI.input(sk, "", "ID emote tebasan (opsional)")
+		kotakId.Size = UDim2.new(1, 0, 0, 32)
+		UI.tambah(sk, kotakId)
+		kotakId.FocusLost:Connect(function()
+			local id = tonumber(string.match(kotakId.Text, "%d+"))
+			if id then
+				emoteId = id
+				lapor("Memakai emote ID " .. kotakId.Text)
+			end
+		end)
+		status = UI.catatan(sk, "Emote tebasan dicari saat pedang dipegang.")
 		UI.catatan(sk, "Tekan F atau tombol Tebas. Pengguna script di depanmu akan terpental. Setelah respawn, matikan lalu nyalakan lagi.")
 	else
 		local sk = UI.seksi(HAL.setelan, "Pedang owner")
