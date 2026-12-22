@@ -1249,7 +1249,7 @@ do
 		for _, tt in ipairs(tAnimator:GetPlayingAnimationTracks()) do
 			local anim = tt.Animation
 			local id = anim and angkaId(anim.AnimationId)
-			if id and not kecuali[id] and tt.IsPlaying then
+			if id and not kecuali[id] and tt.IsPlaying and math.abs(tt.Speed - 0.0137) > 0.0005 then
 				sedangMain[tt] = true
 				local saya = cermin[tt]
 				if not saya then
@@ -7911,11 +7911,138 @@ do
 	end
 end
 
+----------------------------------------------------------------
+-- LOGO SESAMA PENGGUNA SCRIPT
+-- Penanda: animasi bawaan dengan bobot nyaris nol dan kecepatan khas,
+-- ikut tereplikasi sehingga bisa dibaca oleh pengguna lain.
+----------------------------------------------------------------
+do
+	local KODE = 0.0137
+	local NAMA_GUI = "DoyProjectLogo"
+	local jalan = true
+	local sinyal, pemilikSinyal = nil, nil
+
+	local function animatorDari(p)
+		local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+		return hum and hum:FindFirstChildOfClass("Animator"), hum
+	end
+
+	local function kirimSinyal()
+		local animator, hum = animatorDari(player)
+		if not animator then
+			return
+		end
+		if pemilikSinyal == animator and sinyal and sinyal.IsPlaying then
+			return
+		end
+		local a = Instance.new("Animation")
+		a.AnimationId = hum.RigType == Enum.HumanoidRigType.R15 and "rbxassetid://507770239"
+			or "rbxassetid://128777973"
+		sinyal = animator:LoadAnimation(a)
+		sinyal.Priority = Enum.AnimationPriority.Core
+		sinyal.Looped = true
+		sinyal:Play(0, 0.001, KODE)
+		pemilikSinyal = animator
+	end
+
+	local function pengguna(p)
+		if p == player then
+			return true
+		end
+		local animator = animatorDari(p)
+		if not animator then
+			return false
+		end
+		for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+			if math.abs(t.Speed - KODE) < 0.0005 then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function buatLogo(p, head)
+		local owner = string.lower(p.Name) == string.lower(WL.OWNER)
+		local warna = owner and Color3.fromRGB(255, 190, 40) or C.aksen
+
+		local bb = Instance.new("BillboardGui")
+		bb.Name = NAMA_GUI
+		bb.Size = UDim2.fromOffset(90, 56)
+		bb.StudsOffsetWorldSpace = Vector3.new(0, 2.8, 0)
+		bb.AlwaysOnTop = true
+		bb.MaxDistance = 120
+
+		local bulat = Instance.new("TextLabel")
+		bulat.Size = UDim2.fromOffset(36, 36)
+		bulat.Position = UDim2.new(0.5, -18, 0, 0)
+		bulat.BackgroundColor3 = warna
+		bulat.Text = "D"
+		bulat.TextColor3 = Color3.new(1, 1, 1)
+		bulat.Font = Enum.Font.GothamBlack
+		bulat.TextSize = 22
+		bulat.Parent = bb
+		Instance.new("UICorner", bulat).CornerRadius = UDim.new(1, 0)
+		local garis = Instance.new("UIStroke")
+		garis.Color = Color3.new(1, 1, 1)
+		garis.Thickness = 2
+		garis.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		garis.Parent = bulat
+
+		local nama = Instance.new("TextLabel")
+		nama.Size = UDim2.new(1, 0, 0, 16)
+		nama.Position = UDim2.new(0, 0, 0, 39)
+		nama.BackgroundTransparency = 1
+		nama.Text = owner and "OWNER" or "DoyProject"
+		nama.TextColor3 = warna
+		nama.TextStrokeTransparency = 0.2
+		nama.Font = Enum.Font.GothamBold
+		nama.TextSize = 12
+		nama.Parent = bb
+
+		bb.Adornee = head
+		bb.Parent = head
+	end
+
+	local function perbarui(hapusSemua)
+		for _, p in ipairs(Players:GetPlayers()) do
+			local head = p.Character and p.Character:FindFirstChild("Head")
+			if head then
+				local logo = head:FindFirstChild(NAMA_GUI)
+				local tampil = not hapusSemua and pengguna(p)
+				if tampil and not logo then
+					buatLogo(p, head)
+				elseif not tampil and logo then
+					logo:Destroy()
+				end
+			end
+		end
+	end
+
+	task.spawn(function()
+		while jalan do
+			pcall(kirimSinyal)
+			pcall(perbarui)
+			task.wait(1)
+		end
+	end)
+
+	function UI.bersihkanLogo()
+		jalan = false
+		if sinyal then
+			pcall(function()
+				sinyal:Stop(0)
+			end)
+		end
+		pcall(perbarui, true)
+	end
+end
+
 -- Cleanup total (tombol X atau eksekusi ulang)
 local function cleanup()
 	aktif = false
 	Anim.bersihkan()
 	Sync.bersihkan()
+	UI.bersihkanLogo()
 	matikanWaypoint()
 	matikan()
 	stopEmote()
