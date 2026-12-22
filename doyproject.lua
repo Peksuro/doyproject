@@ -3568,6 +3568,7 @@ end
 	for i, info in ipairs({
 		{ "teleport", "Teleport", "Pindah ke posisi pemain" },
 		{ "movement", "Kecepatan & Lompatan", "Atur kecepatan lari dan tinggi lompat" },
+		{ "fly", "Fly & Noclip", "Terbang dan tembus tembok" },
 		{ "spectator", "Spectator", "Lihat dari kamera pemain lain" },
 		{ "sync", "Sync Emote", "Tiru emote pemain lain" },
 		{ "tempel", "Tempel", "Piggyback, duduk di kepala, backpack, dll" },
@@ -3779,48 +3780,322 @@ end
 	----------------------------------------------------------------
 	do
 		local f = UI.seksi(halaman.movement, "Kecepatan & Lompatan")
-		local kecepatanLari = 16
-		local tinggiLompat = 50
 
-		local function terapkanKeKarakter(hum)
-			if not hum then return end
-			hum.WalkSpeed = kecepatanLari
-			if hum.UseJumpPower then
-				hum.JumpPower = tinggiLompat
-			else
-				hum.JumpHeight = tinggiLompat
-			end
+		-- Nilai bawaan game, dicatat per karakter SEBELUM diubah script
+		local standar = setmetatable({}, { __mode = "k" })
+		-- nil = belum diubah pengguna (ikuti bawaan game)
+		local kecepatanLari, tinggiLompat = nil, nil
+		local diam = true -- true = slider digeser oleh script, jangan diterapkan
+
+		local function humanoid()
+			local char = player.Character
+			return char and char:FindFirstChildOfClass("Humanoid")
 		end
 
-		-- Sama seperti slider Kecepatan dan Tinggi di tab Gerobak.
-		UI.barisGeser(f, "Kecepatan Lari", kecepatanLari, 0, 100, "stud", function(v)
-			kecepatanLari = v
-			local char = player.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			if hum then
+		local function catat(hum)
+			if not standar[hum] then
+				standar[hum] = {
+					jalan = hum.WalkSpeed,
+					daya = hum.JumpPower,
+					tinggi = hum.JumpHeight,
+				}
+			end
+			return standar[hum]
+		end
+
+		local function terapkan(hum)
+			if not hum then return end
+			catat(hum)
+			if kecepatanLari then
 				hum.WalkSpeed = kecepatanLari
 			end
-		end)
-
-		UI.barisGeser(f, "Tinggi Lompatan", tinggiLompat, 0, 100, "stud", function(v)
-			tinggiLompat = v
-			local char = player.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			if hum then
+			if tinggiLompat then
 				if hum.UseJumpPower then
 					hum.JumpPower = tinggiLompat
 				else
 					hum.JumpHeight = tinggiLompat
 				end
 			end
+		end
+
+		local hum = humanoid()
+		local awal = hum and catat(hum)
+		local awalJalan = awal and awal.jalan or 16
+		local awalLompat = 50
+		if hum then
+			awalLompat = hum.UseJumpPower and awal.daya or awal.tinggi
+		end
+
+		local geserJalan = UI.barisGeser(f, "Kecepatan Lari", awalJalan, 0, 100, "stud", function(v)
+			if diam then return end
+			kecepatanLari = v
+			terapkan(humanoid())
 		end)
 
+		local geserLompat = UI.barisGeser(f, "Tinggi Lompatan", awalLompat, 0, 100, "stud", function(v)
+			if diam then return end
+			tinggiLompat = v
+			terapkan(humanoid())
+		end)
+
+		diam = false
+
+		-- Kembalikan kecepatan dan lompatan ke nilai bawaan game
+		function UI.resetGerak()
+			kecepatanLari, tinggiLompat = nil, nil
+			local h = humanoid()
+			if not h then return end
+			local s = catat(h)
+			h.WalkSpeed = s.jalan
+			if h.UseJumpPower then
+				h.JumpPower = s.daya
+			else
+				h.JumpHeight = s.tinggi
+			end
+			diam = true
+			geserJalan.set(s.jalan)
+			geserLompat.set(h.UseJumpPower and s.daya or s.tinggi)
+			diam = false
+		end
+
+		local tombolReset = UI.tombol(f, "Reset ke Standar", C.aksen)
+		tombolReset.Size = UDim2.new(1, 0, 0, 32)
+		UI.tambah(f, tombolReset)
+		tombolReset.MouseButton1Click:Connect(UI.resetGerak)
+
 		table.insert(UI.koneksiPemain, player.CharacterAdded:Connect(function(char)
-			local hum = char:WaitForChild("Humanoid", 10)
-			if hum then
-				terapkanKeKarakter(hum)
+			local h = char:WaitForChild("Humanoid", 10)
+			if h then
+				task.wait(0.5) -- beri waktu game mengatur nilai bawaannya
+				terapkan(h)
 			end
 		end))
+	end
+
+	----------------------------------------------------------------
+	-- Fly
+	----------------------------------------------------------------
+	do
+		-- halaman sendiri, bisa digulir jika jendelanya pendek
+		local gulir = Instance.new("ScrollingFrame")
+		gulir.Size = UDim2.new(1, 0, 1, 0)
+		gulir.BackgroundTransparency = 1
+		gulir.BorderSizePixel = 0
+		gulir.ScrollBarThickness = 3
+		gulir.CanvasSize = UDim2.new(0, 0, 0, 0)
+		gulir.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		gulir.Parent = halaman.fly
+		local f = UI.seksi(gulir, "Fly")
+		local lajuTerbang = 50
+		local naik, tombolNaik = 0, {}
+		local root, hum, dorong, arah = nil, nil, nil, nil
+		local konMati = nil
+		local saklar
+
+		-- Animasi terbang: paket Superhero buatan Roblox (R15).
+		-- Diputar lewat Animator sendiri, jadi terlihat juga oleh pemain lain.
+		local ID_DIAM, ID_MELUNCUR = "616111295", "616119360"
+		local trackDiam, trackMeluncur = nil, nil
+		local kemiringan = 80 -- derajat badan condong saat meluncur
+		local statusAnim = nil
+
+		local function lapor(teks)
+			if statusAnim then statusAnim.Text = "Animasi: " .. teks end
+		end
+
+		local function stopAnimTerbang()
+			for _, t in ipairs({ trackDiam, trackMeluncur }) do
+				pcall(function()
+					t:Stop(0.2)
+					t:Destroy()
+				end)
+			end
+			trackDiam, trackMeluncur = nil, nil
+		end
+
+		local function mainkanAnimTerbang(h)
+			stopAnimTerbang()
+			if h.RigType ~= Enum.HumanoidRigType.R15 then
+				lapor("avatar R6 tidak didukung, gunakan R15")
+				return
+			end
+			local ok, err = pcall(function()
+				local animator = h:FindFirstChildOfClass("Animator")
+				local function muat(id)
+					local anim = Instance.new("Animation")
+					anim.AnimationId = "rbxassetid://" .. id
+					local t = animator:LoadAnimation(anim)
+					t.Priority = Enum.AnimationPriority.Action4
+					t.Looped = true
+					return t
+				end
+				trackDiam = muat(ID_DIAM)
+				trackMeluncur = muat(ID_MELUNCUR)
+			end)
+			lapor(ok and "Superman" or ("gagal dimuat: " .. tostring(err)))
+		end
+
+		-- Ganti pose sesuai keadaan: diam melayang atau meluncur
+		local function aturAnimTerbang(bergerak)
+			local pakai, lepas = trackDiam, trackMeluncur
+			if bergerak then
+				pakai, lepas = trackMeluncur, trackDiam
+			end
+			if lepas and lepas.IsPlaying then lepas:Stop(0.25) end
+			if pakai and not pakai.IsPlaying then pakai:Play(0.25) end
+		end
+
+		local function matikanFly()
+			stopAnimTerbang()
+			RunService:UnbindFromRenderStep("DoyFly")
+			if konMati then konMati:Disconnect() konMati = nil end
+			if dorong then dorong:Destroy() dorong = nil end
+			if arah then arah:Destroy() arah = nil end
+			if hum then hum.PlatformStand = false end
+			if root and root.Parent then root.AssemblyLinearVelocity = Vector3.zero end
+			root, hum, naik = nil, nil, 0
+			for _, b in ipairs(tombolNaik) do
+				b:Destroy()
+			end
+			table.clear(tombolNaik)
+			if saklar then saklar.set(false) end
+		end
+
+		local function nyalakanFly()
+			local char = player.Character
+			root = char and char:FindFirstChild("HumanoidRootPart")
+			hum = char and char:FindFirstChildOfClass("Humanoid")
+			if not root or not hum or hum.Health <= 0 then
+				return false
+			end
+
+			dorong = Instance.new("BodyVelocity")
+			dorong.MaxForce = Vector3.new(1, 1, 1) * 1e9
+			dorong.Velocity = Vector3.zero
+			dorong.Parent = root
+
+			arah = Instance.new("BodyGyro")
+			arah.MaxTorque = Vector3.new(1, 1, 1) * 1e9
+			arah.P = 1e4
+			arah.CFrame = root.CFrame
+			arah.Parent = root
+
+			for i, d in ipairs({ { "▲", 1 }, { "▼", -1 } }) do
+				local b = UI.tombol(gui, d[1], C.input, 48, 48)
+				b.Position = UDim2.new(1, -172, 0.5, 30 + (i - 1) * 54)
+				b.ZIndex = 50
+				b.InputBegan:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.Touch
+						or input.UserInputType == Enum.UserInputType.MouseButton1 then
+						naik = d[2]
+					end
+				end)
+				b.InputEnded:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.Touch
+						or input.UserInputType == Enum.UserInputType.MouseButton1 then
+						naik = 0
+					end
+				end)
+				table.insert(tombolNaik, b)
+			end
+
+			stopEmote() -- emote lain dihentikan agar tidak bertumpuk
+			mainkanAnimTerbang(hum)
+
+			konMati = hum.Died:Connect(matikanFly)
+
+			RunService:BindToRenderStep("DoyFly", Enum.RenderPriority.Camera.Value + 1, function()
+				if not root.Parent then
+					matikanFly()
+					return
+				end
+				local kamera = workspace.CurrentCamera
+				hum.PlatformStand = true
+
+				-- arah joystick / WASD diterjemahkan mengikuti arah kamera
+				local lihat = kamera.CFrame.LookVector
+				local kanan = kamera.CFrame.RightVector
+				local datar = Vector3.new(lihat.X, 0, lihat.Z)
+				datar = datar.Magnitude > 0.001 and datar.Unit or Vector3.zero
+				local md = hum.MoveDirection
+				local gerak = lihat * md:Dot(datar) + kanan * md:Dot(kanan)
+
+				local vertikal = naik
+				if not UserInputService:GetFocusedTextBox() then
+					if UserInputService:IsKeyDown(Enum.KeyCode.E) then
+						vertikal = 1
+					elseif UserInputService:IsKeyDown(Enum.KeyCode.Q) then
+						vertikal = -1
+					end
+				end
+
+				dorong.Velocity = (gerak + Vector3.new(0, vertikal, 0)) * lajuTerbang
+				local bergerak = gerak.Magnitude > 0.1
+				aturAnimTerbang(bergerak)
+				arah.CFrame = kamera.CFrame * CFrame.Angles(bergerak and -math.rad(kemiringan) or 0, 0, 0)
+			end)
+			return true
+		end
+
+		saklar = UI.switch(f, "Fly (terbang)", false, function(nyala)
+			if nyala then
+				return nyalakanFly()
+			end
+			matikanFly()
+		end, C.hijau)
+
+		UI.barisGeser(f, "Kecepatan Terbang", lajuTerbang, 10, 150, "stud", function(v)
+			lajuTerbang = v
+		end)
+
+		UI.barisGeser(f, "Kemiringan Badan", kemiringan, 0, 90, "°", function(v)
+			kemiringan = v
+		end)
+
+		UI.catatan(f, "WASD atau joystick untuk bergerak mengikuti arah kamera, E/Q atau tombol ▲▼ untuk naik turun.")
+
+		-- Noclip: menembus tembok dan objek
+		local konNoclip = nil
+		local diubah = {} -- bagian tubuh yang tabrakannya dimatikan script
+
+		local function noclip(nyala)
+			if konNoclip then
+				konNoclip:Disconnect()
+				konNoclip = nil
+			end
+			if not nyala then
+				for bagian in pairs(diubah) do
+					if bagian.Parent then
+						bagian.CanCollide = true
+					end
+				end
+				table.clear(diubah)
+				return
+			end
+			-- Stepped berjalan sebelum fisika, jadi harus diulang tiap frame
+			konNoclip = RunService.Stepped:Connect(function()
+				local char = player.Character
+				if not char then return end
+				for _, bagian in ipairs(char:GetDescendants()) do
+					if bagian:IsA("BasePart") and bagian.CanCollide then
+						diubah[bagian] = true
+						bagian.CanCollide = false
+					end
+				end
+			end)
+		end
+
+		UI.switch(f, "Noclip (tembus tembok)", false, noclip, C.hijau)
+		UI.catatan(f, "Matikan Noclip di tempat terbuka. Di beberapa game, karakter bisa jatuh menembus lantai saat Noclip aktif.")
+
+		function UI.matikanNoclip()
+			noclip(false)
+		end
+
+		statusAnim = UI.catatan(f, "Animasi: nyalakan Fly untuk memuat.")
+
+		UI.matikanFly = matikanFly
+		table.insert(UI.koneksiPemain, player.CharacterRemoving:Connect(matikanFly))
 	end
 
 	----------------------------------------------------------------
@@ -9889,6 +10164,9 @@ local function cleanup()
 	UI.bersihkanPedang()
 	UI.bersihkanMinta()
 	UI.bersihkanEkstra()
+	pcall(UI.resetGerak)
+	pcall(UI.matikanFly)
+	pcall(UI.matikanNoclip)
 	matikanWaypoint()
 	matikan()
 	stopEmote()
