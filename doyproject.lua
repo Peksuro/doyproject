@@ -2486,7 +2486,6 @@ local NAV = {
 	{ key = "movement", teks = "➤   Movement" },
 	{ key = "gerobak", teks = "🛒  Gerobak" },
 	{ key = "pengguna", teks = "☺   Pengguna SC" },
-	{ key = "ekstra", teks = "✦   Ekstra" },
 	{ key = "alat", teks = "🌐   Server" },
 }
 if WL.owner then
@@ -2869,7 +2868,6 @@ HAL.grafik = halamanGulir()
 HAL.utama = halamanGulir() -- halaman Auto Sapa
 HAL.setelan = halamanGulir() -- halaman Pengaturan
 HAL.pengguna = halamanGulir()
-HAL.ekstra = halamanGulir()
 HAL.alat = halamanGulir()
 HAL.emote = halamanBebas()
 HAL.animasi = halamanBebas()
@@ -3572,6 +3570,7 @@ end
 		{ "spectator", "Spectator", "Lihat dari kamera pemain lain" },
 		{ "sync", "Sync Emote", "Tiru emote pemain lain" },
 		{ "tempel", "Tempel", "Piggyback, duduk di kepala, backpack, dll" },
+		{ "kamera", "Kamera", "Sudut pandang, free cam, ikuti kepala" },
 	}) do
 		local kunci = info[1]
 		namaMenu[kunci] = info[2]
@@ -3602,6 +3601,22 @@ end
 		b.MouseButton1Click:Connect(function()
 			bukaTab(kunci)
 		end)
+	end
+
+	do
+		local gulir = Instance.new("ScrollingFrame")
+		gulir.Size = UDim2.new(1, 0, 1, 0)
+		gulir.BackgroundTransparency = 1
+		gulir.BorderSizePixel = 0
+		gulir.ScrollBarThickness = 3
+		gulir.CanvasSize = UDim2.new(0, 0, 0, 0)
+		gulir.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		gulir.Parent = halaman.kamera
+		local lay = Instance.new("UIListLayout")
+		lay.Padding = UDim.new(0, 10)
+		lay.SortOrder = Enum.SortOrder.LayoutOrder
+		lay.Parent = gulir
+		UI.halKamera = gulir
 	end
 
 	-- Daftar pemain: foto avatar, display name, username, dan pencarian
@@ -7263,7 +7278,6 @@ local PAGE = {
 	autosapa = "utama",
 	pengaturan = "setelan",
 	pengguna = "pengguna",
-	ekstra = "ekstra",
 	alat = "alat",
 	movement = "movement",
 	emote = "emote",
@@ -7271,15 +7285,14 @@ local PAGE = {
 }
 local JUDUL = {
 	beranda = "Koleksi emote dan animasi favoritmu",
-	grafik = "Atur cuaca, suasana, dan pencahayaan dunia Roblox",
+	grafik = "Atur cuaca, suasana, pencahayaan, dan performa",
 	autosapa = "Atur radius, cooldown, pesan, dan waypoint",
 	pengaturan = "Atur tampilan logo DoyProject",
 	pengguna = "Pengguna DoyProject di server ini",
-	ekstra = "Kamera, suasana, performa, dan server",
-	alat = "Pindah ke server sepi atau acak",
+	alat = "Server sepi, ramai, acak, atau masuk ulang",
 	emote = "Cari dan coba emote dari katalog Roblox",
 	animasi = "Cari dan terapkan paket animasi karakter",
-	movement = "Teleport, spectator, dan sync emote",
+	movement = "Teleport, spectator, sync emote, dan kamera",
 	gerobak = "Cari, duduk, dan kendalikan grobak",
 	owner = "Tarik pemain dan pedang (khusus owner)",
 	whitelist = "Kelola pengguna yang diizinkan (khusus owner)",
@@ -8196,6 +8209,7 @@ end)()
 	local skS = UI.seksi(hal, "Pindah server")
 	local status = UI.catatan(skS, "Pilih tujuan server.")
 	local sibuk = false
+	local cadangan = {} -- server ramai berikutnya bila yang pertama keburu penuh
 
 	local function masuk(id)
 		local ok, err = pcall(function()
@@ -8204,14 +8218,14 @@ end)()
 		status.Text = ok and "Memindahkan..." or ("Gagal pindah: " .. tostring(err))
 	end
 
-	local function pindah(sepi)
+	local function pindah(mode)
 		if sibuk then
 			return
 		end
 		sibuk = true
 		status.Text = "Mencari server..."
 		local body, err = httpGet("https://games.roblox.com/v1/games/" .. string.format("%d", game.PlaceId)
-			.. "/servers/Public?sortOrder=Asc&excludeFullGames=true&limit=100")
+			.. "/servers/Public?sortOrder=" .. (mode == "ramai" and "Desc" or "Asc") .. "&excludeFullGames=true&limit=100")
 		local ok, data = pcall(function()
 			return HttpService:JSONDecode(body)
 		end)
@@ -8229,16 +8243,43 @@ end)()
 			return
 		end
 		table.sort(daftar, function(a, b)
+			if mode == "ramai" then
+				return a.playing > b.playing
+			end
 			return a.playing < b.playing
 		end)
-		masuk(daftar[sepi and 1 or math.random(#daftar)].id)
+		local pilihan = daftar[mode == "acak" and math.random(#daftar) or 1]
+		cadangan = {}
+		if mode == "ramai" then
+			for i = 2, math.min(#daftar, 6) do
+				table.insert(cadangan, daftar[i])
+			end
+		end
+		masuk(pilihan.id)
 	end
 
+	table.insert(UI.koneksiPemain, TeleportService.TeleportInitFailed:Connect(function(p)
+		if p ~= player or #cadangan == 0 then
+			return
+		end
+		local berikut = table.remove(cadangan, 1)
+		status.Text = "Server gagal dimasuki, mencoba berikutnya..."
+		task.wait(2)
+		masuk(berikut.id)
+	end))
+
 	tombol(skS, "Ke server paling sepi").MouseButton1Click:Connect(function()
-		pindah(true)
+		pindah("sepi")
+	end)
+	tombol(skS, "Ke server paling ramai").MouseButton1Click:Connect(function()
+		pindah("ramai")
 	end)
 	tombol(skS, "Ke server acak").MouseButton1Click:Connect(function()
-		pindah(false)
+		pindah("acak")
+	end)
+	tombol(skS, "Masuk ulang server ini").MouseButton1Click:Connect(function()
+		cadangan = {}
+		masuk(game.JobId)
 	end)
 end)()
 
@@ -8846,11 +8887,33 @@ end
 		end
 	end
 
+	-- Animasi pada karakter sendiri direplikasi Roblox, jadi terlihat semua pemain
+	local pose = nil
+
+	local function gerak(idR15, idR6, prioritas, ulang)
+		local hum = humDari(player)
+		local animator = hum and hum:FindFirstChildOfClass("Animator")
+		if not animator then
+			return nil
+		end
+		local ok, t = pcall(function()
+			local a = Instance.new("Animation")
+			a.AnimationId = "rbxassetid://" .. (hum.RigType == Enum.HumanoidRigType.R15 and idR15 or idR6)
+			local t = animator:LoadAnimation(a)
+			t.Priority = prioritas
+			t.Looped = ulang
+			t:Play(0.1)
+			return t
+		end)
+		return ok and t or nil
+	end
+
 	local function tebas()
 		if sinyalTebas or not sinyalPegang then
 			return
 		end
 		sinyalTebas = sinyal("507770818", "129423131", KODE_TEBAS)
+		gerak("522635514", "129967390", Enum.AnimationPriority.Action2, false)
 		task.delay(0.6, function()
 			hentikan(sinyalTebas)
 			sinyalTebas = nil
@@ -8860,6 +8923,8 @@ end
 	local function simpan()
 		hentikan(sinyalPegang)
 		sinyalPegang = nil
+		hentikan(pose)
+		pose = nil
 		if tombolTebas then
 			tombolTebas:Destroy()
 			tombolTebas = nil
@@ -8883,6 +8948,7 @@ end
 			if not sinyalPegang then
 				return false
 			end
+			pose = gerak("507768375", "182393478", Enum.AnimationPriority.Action, true)
 			tombolTebas = UI.tombol(gui, "⚔ Tebas", C.merah, 96, 44)
 			tombolTebas.Position = UDim2.new(1, -116, 0.5, -22)
 			tombolTebas.ZIndex = 50
@@ -9184,10 +9250,9 @@ do
 end
 
 ----------------------------------------------------------------
--- HALAMAN: EKSTRA (semua hanya memengaruhi layar sendiri)
+-- SUASANA, KAMERA, PERFORMA (semua hanya memengaruhi layar sendiri)
 ----------------------------------------------------------------
 do
-	local hal = HAL.ekstra
 	local Lighting = svc("Lighting")
 	local jamAsli, fovAsli, zoomAsli = nil, nil, nil
 	local asli = {} -- objek -> { properti, nilai } untuk mode hemat
@@ -9209,7 +9274,7 @@ do
 	end
 
 	-- Suasana (waktu)
-	local skW = UI.seksi(hal, "Suasana")
+	local skW = UI.seksi(HAL.grafik, "Suasana")
 	local function aturJam(jam)
 		return function()
 			jamAsli = jamAsli or Lighting.ClockTime
@@ -9231,7 +9296,7 @@ do
 	})
 
 	-- Kamera
-	local skK = UI.seksi(hal, "Kamera")
+	local skK = UI.seksi(UI.halKamera, "Kamera")
 	local function aturFov(nilai)
 		return function()
 			local kamera = workspace.CurrentCamera
@@ -9257,8 +9322,133 @@ do
 	end
 	UI.switch(skK, "Zoom kamera jauh", false, zoomJauh, C.hijau)
 
+	-- Free cam: karakter diam, kamera terbang sendiri
+	local freeOn, headOn = false, false
+	local freeKon, freePos, yaw, pitch = {}, nil, 0, 0
+	local naik, tombolNaik = 0, {}
+	local dianchor = nil
+
+	local function freecam(nyala)
+		if nyala == freeOn then
+			return
+		end
+		freeOn = nyala
+		local kamera = workspace.CurrentCamera
+		if not nyala then
+			RunService:UnbindFromRenderStep("DoyFreecam")
+			for _, k in ipairs(freeKon) do
+				k:Disconnect()
+			end
+			table.clear(freeKon)
+			for _, b in ipairs(tombolNaik) do
+				b:Destroy()
+			end
+			table.clear(tombolNaik)
+			if dianchor then
+				dianchor.Anchored = false
+				dianchor = nil
+			end
+			naik = 0
+			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+			kamera.CameraType = Enum.CameraType.Custom
+			kamera.CameraSubject = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+			return
+		end
+
+		freePos = kamera.CFrame.Position
+		pitch, yaw = kamera.CFrame:ToOrientation()
+
+		for i, d in ipairs({ { "▲", 1 }, { "▼", -1 } }) do
+			local b = UI.tombol(gui, d[1], C.input, 48, 48)
+			b.Position = UDim2.new(1, -116, 0.5, 30 + (i - 1) * 54)
+			b.ZIndex = 50
+			b.MouseButton1Down:Connect(function()
+				naik = d[2]
+			end)
+			b.MouseButton1Up:Connect(function()
+				naik = 0
+			end)
+			b.MouseLeave:Connect(function()
+				naik = 0
+			end)
+			table.insert(tombolNaik, b)
+		end
+
+		-- Putar pandangan: tahan klik kanan, atau geser layar di HP
+		table.insert(freeKon, UserInputService.InputChanged:Connect(function(input, diproses)
+			local mouse = input.UserInputType == Enum.UserInputType.MouseMovement
+				and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+			local sentuh = input.UserInputType == Enum.UserInputType.Touch and not diproses
+			if mouse or sentuh then
+				yaw -= input.Delta.X * 0.005
+				pitch = math.clamp(pitch - input.Delta.Y * 0.005, -1.5, 1.5)
+			end
+		end))
+
+		RunService:BindToRenderStep("DoyFreecam", Enum.RenderPriority.Camera.Value + 1, function(dt)
+			local char = player.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if root and root ~= dianchor and not root.Anchored then
+				root.Anchored = true
+				dianchor = root
+			end
+			UserInputService.MouseBehavior = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+					and Enum.MouseBehavior.LockCurrentPosition
+				or Enum.MouseBehavior.Default
+
+			local putar = CFrame.fromOrientation(pitch, yaw, 0)
+			local gerak = Vector3.zero
+			if hum and hum.MoveDirection.Magnitude > 0 then
+				local datar = CFrame.fromOrientation(0, yaw, 0)
+				local md = hum.MoveDirection
+				gerak = putar.LookVector * md:Dot(datar.LookVector) + putar.RightVector * md:Dot(datar.RightVector)
+			end
+			local vertikal = naik
+			if not UserInputService:GetFocusedTextBox() then
+				if UserInputService:IsKeyDown(Enum.KeyCode.E) then
+					vertikal = 1
+				elseif UserInputService:IsKeyDown(Enum.KeyCode.Q) then
+					vertikal = -1
+				end
+			end
+			freePos += (gerak + Vector3.new(0, vertikal, 0)) * 40 * dt
+			kamera.CameraType = Enum.CameraType.Scriptable
+			kamera.CFrame = CFrame.new(freePos) * putar
+		end)
+	end
+
+	-- Kamera ikut bergerak mengikuti kepala (misalnya saat emote)
+	local function ikutKepala(nyala)
+		if nyala == headOn then
+			return
+		end
+		headOn = nyala
+		if not nyala then
+			RunService:UnbindFromRenderStep("DoyHeadcam")
+			local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				hum.CameraOffset = Vector3.zero
+			end
+			return
+		end
+		RunService:BindToRenderStep("DoyHeadcam", Enum.RenderPriority.Camera.Value - 1, function()
+			local char = player.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			local head = char and char:FindFirstChild("Head")
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if root and head and hum then
+				hum.CameraOffset = root.CFrame:PointToObjectSpace(head.Position) - Vector3.new(0, 1.5, 0)
+			end
+		end)
+	end
+
+	UI.switch(skK, "Free cam", false, freecam, C.hijau)
+	UI.switch(skK, "Kamera ikuti gerakan kepala", false, ikutKepala, C.hijau)
+	UI.catatan(skK, "Free cam: WASD atau joystick untuk bergerak, E/Q atau tombol ▲▼ untuk naik turun, tahan klik kanan atau geser layar untuk melihat.")
+
 	-- Performa
-	local skP = UI.seksi(hal, "Performa")
+	local skP = UI.seksi(HAL.grafik, "Performa")
 	local function hemat(obj)
 		local properti = nil
 		if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles") then
@@ -9334,21 +9524,10 @@ do
 	end
 	UI.switch(skP, "Tampilkan FPS, ping, dan jam", false, tampilHud, C.hijau)
 
-	-- Server
-	local skS = UI.seksi(hal, "Server")
-	deret(skS, {
-		{
-			"Masuk ulang server ini",
-			function()
-				pcall(function()
-					svc("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
-				end)
-			end,
-		},
-	})
-
 	function UI.bersihkanEkstra()
 		jamNormal()
+		freecam(false)
+		ikutKepala(false)
 		fovNormal()
 		zoomJauh(false)
 		modeHemat(false)
