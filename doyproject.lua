@@ -6591,6 +6591,7 @@ do
 				sikuKiri = sendi(char, "LeftElbow"),
 				sikuKanan = sendi(char, "RightElbow"),
 				leher = sendi(char, "Neck"),
+				pinggang = sendi(char, "Waist"),
 			}
 		end
 		return joints
@@ -6610,40 +6611,108 @@ do
 		j.Transform = j.Transform:Lerp(c0:Inverse() * rot * c0, w)
 	end
 
+	local sisi, charLama, gagal = 1, nil, false
+	local BAGIAN_LENGAN = {
+		"Left Arm", "Right Arm",
+		"LeftUpperArm", "LeftLowerArm", "LeftHand",
+		"RightUpperArm", "RightLowerArm", "RightHand",
+	}
+
+	local function orangPertama(char, cam)
+		local kepala = char:FindFirstChild("Head")
+		return kepala ~= nil and (cam.CFrame.Position - kepala.Position).Magnitude < 1.5
+	end
+
 	local function update(dt)
 		local char = player.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		local cam = workspace.CurrentCamera
-		if not root or not cam then return end
+		if not root or not cam or not hum or hum.Health <= 0 then return end
+		if char ~= charLama then
+			charLama = char
+			table.clear(halus)
+			bobot.kiri, bobot.kanan = 0, 0
+		end
 
-		-- arah kamera dilihat dari badan karakter
-		local d = root.CFrame:VectorToObjectSpace(cam.CFrame.LookVector)
-		local yaw = math.atan2(-d.X, -d.Z)
-		local pitch = math.asin(math.clamp(d.Y, -1, 1))
-		local a = math.min(dt * 12, 1)
+		local look = cam.CFrame.LookVector
+		local a = 1 - math.exp(-dt * 10)
 		local j = ambilSendi(char)
+		local fp = orangPertama(char, cam)
+
+		-- arah pandang dilihat dari bagian tubuh tempat sendi menempel
+		local function arahDari(joint)
+			local induk = root
+			if joint then
+				if joint:IsA("Motor6D") then
+					induk = joint.Part0 or root
+				elseif joint.Attachment0 then
+					induk = joint.Attachment0.Parent
+				end
+			end
+			local d = induk.CFrame:VectorToObjectSpace(look)
+			local yaw = math.atan2(-d.X, -d.Z)
+			-- kamera di depan wajah: jangan bolak-balik antara kiri dan kanan
+			if math.abs(yaw) > math.rad(150) then
+				yaw = math.abs(yaw) * sisi
+			elseif math.abs(yaw) > 0.05 then
+				sisi = math.sign(yaw)
+			end
+			return yaw, math.asin(math.clamp(d.Y, -1, 1))
+		end
 
 		local function ikuti(nama, rot)
 			halus[nama] = halus[nama] and halus[nama]:Lerp(rot, a) or rot
 			return halus[nama]
 		end
 
-		local ky = math.clamp(yaw, -math.rad(70), math.rad(70))
-		local kp = math.clamp(pitch, -math.rad(55), math.rad(55))
-		putar(j.leher, ikuti("kepala", CFrame.Angles(0, ky, 0) * CFrame.Angles(kp, 0, 0)), 1)
+		local function batas(v, derajat)
+			return math.clamp(v, -math.rad(derajat), math.rad(derajat))
+		end
+
+		-- badan ikut sedikit menoleh dan menunduk (hanya R15)
+		if j.pinggang then
+			local yaw, pitch = arahDari(j.pinggang)
+			putar(j.pinggang, ikuti("pinggang",
+				CFrame.Angles(0, batas(yaw, 100) * 0.3, 0) * CFrame.Angles(batas(pitch, 60) * 0.25, 0, 0)), 1)
+		end
+
+		local yaw, pitch = arahDari(j.leher)
+		putar(j.leher, ikuti("kepala",
+			CFrame.Angles(0, batas(yaw, 70), 0) * CFrame.Angles(batas(pitch, 55), 0, 0)), 1)
 
 		local ngetik = UserInputService:GetFocusedTextBox() ~= nil
-		local ly = math.clamp(yaw, -math.rad(110), math.rad(110))
-		local arah = CFrame.Angles(0, ly, 0) * CFrame.Angles(pitch + math.pi / 2, 0, 0)
+		local napas = math.sin(os.clock() * 1.8) * math.rad(1.5)
 
-		local function lengan(nama, tombol, bahu, siku)
+		local function lengan(nama, tombol, bahu, siku, keluar)
 			local ditekan = tahan[nama] ~= nil or (not ngetik and UserInputService:IsKeyDown(tombol))
-			bobot[nama] += ((ditekan and 1 or 0) - bobot[nama]) * a
+			-- orang pertama: tangan tetap siaga di depan seperti memegang kontroler
+			local aktifkan = ditekan or fp
+			bobot[nama] += ((aktifkan and 1 or 0) - bobot[nama]) * a
+
+			local y, x = arahDari(bahu)
+			y = batas(y, 100)
+			local tekuk = siku and math.rad(ditekan and 25 or 70) or 0
+			local angkat = ditekan and x or x - math.rad(25)
+			local arah = CFrame.Angles(0, y + (ditekan and 0 or keluar), 0)
+				* CFrame.Angles(angkat + math.pi / 2 - tekuk * 0.6 + napas, 0, 0)
+
 			putar(bahu, ikuti(nama, arah), bobot[nama])
-			putar(siku, CFrame.identity, bobot[nama])
+			putar(siku, ikuti(nama .. "Siku", CFrame.Angles(tekuk, 0, 0)), bobot[nama])
 		end
-		lengan("kiri", Enum.KeyCode.Q, j.bahuKiri, j.sikuKiri)
-		lengan("kanan", Enum.KeyCode.E, j.bahuKanan, j.sikuKanan)
+		lengan("kiri", Enum.KeyCode.Q, j.bahuKiri, j.sikuKiri, math.rad(8))
+		lengan("kanan", Enum.KeyCode.E, j.bahuKanan, j.sikuKanan, -math.rad(8))
+	end
+
+	-- Roblox menyembunyikan badan di orang pertama; tampilkan lagi lengannya
+	local function tampilkanLengan()
+		local char = player.Character
+		local cam = workspace.CurrentCamera
+		if not char or not cam or not orangPertama(char, cam) then return end
+		for _, nama in ipairs(BAGIAN_LENGAN) do
+			local part = char:FindFirstChild(nama)
+			if part then part.LocalTransparencyModifier = 0 end
+		end
 	end
 
 	-- tombol layar untuk HP / tablet
@@ -6683,9 +6752,17 @@ do
 		aktif = v
 		panel.Visible = v and UserInputService.TouchEnabled
 		if v then
-			koneksi = RS.Stepped:Connect(function(_, dt) update(dt) end)
+			koneksi = RS.Stepped:Connect(function(_, dt)
+				local ok, err = pcall(update, dt)
+				if not ok and not gagal then
+					gagal = true
+					warn("[DoyProject] VR: " .. tostring(err))
+				end
+			end)
+			RS:BindToRenderStep("DoyVRLengan", Enum.RenderPriority.Camera.Value + 2, tampilkanLengan)
 		else
 			if koneksi then koneksi:Disconnect() koneksi = nil end
+			RS:UnbindFromRenderStep("DoyVRLengan")
 			for _, joint in pairs(joints) do
 				joint.Transform = CFrame.identity
 			end
@@ -6706,7 +6783,7 @@ do
 	gulir.Visible = true
 	local seksi = UI.seksi(gulir, "VR Keyboard / HP")
 	UI.switch(seksi, "Aktifkan VR", false, setAktif, C.hijau)
-	UI.catatan(seksi, "Kepala mengikuti arah kamera.\n"
+	UI.catatan(seksi, "Kepala dan badan mengikuti kamera. Zoom sampai orang pertama untuk melihat tangan.\n"
 		.. "Keyboard: tahan Q (tangan kiri) atau E (tangan kanan), lalu arahkan kamera.\n"
 		.. "HP/tablet: tahan tombol di layar, lalu geser kamera dengan jari lain.")
 end
