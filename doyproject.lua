@@ -45,7 +45,7 @@ local WL = {
 		-- "contohuser",
 	},
 	-- Opsional: link "raw" berisi satu username per baris (mis. GitHub Gist)
-	URL = "",
+	URL = "https://gist.githubusercontent.com/Peksuro/9148360bec325721372d2de247b9771b/raw/whitelist.txt",
 	FILE = "doyproject_whitelist.txt",
 	daftar = {},
 }
