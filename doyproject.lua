@@ -1,7 +1,3 @@
--- AutoSapa UI Enhanced | versi langsung untuk executor (tanpa wrapper loadstring luar)
--- Auto Sapa v3: sapa pemain di radius (hadap target + chat + emote 5 detik)
--- UI besar dengan 2 tab. Emote marketplace ditampilkan sebagai kartu bergambar.
--- Emote dimainkan lewat Animator karakter sendiri, jadi terlihat oleh diri sendiri dan pemain lain.
 
 -- Bersihkan instance lama jika script dieksekusi ulang
 if getgenv and getgenv().AutoSapaCleanup then
@@ -3354,12 +3350,11 @@ local refreshDashboardFavorites
 end
 
 -- ============================================================================
--- GRAFIK HD (pengganti seluruh blok "EFEK VISUAL" lama)
--- Ganti dari baris:  -- EFEK VISUAL: cuaca dan suasana lokal pada tampilan Roblox.
--- sampai "end" penutup blok itu (tepat sebelum:  -- TENTANG: identitas script ...)
+-- GRAFIK HD + UPGRADE SELURUH MAP
 -- Semua efek hanya di sisi client dan dibersihkan otomatis saat DoyProject ditutup.
+-- Dibungkus fungsi agar tidak melewati batas 200 register lokal Luau.
 -- ============================================================================
-do
+;(function()
 	local hal = HAL.grafik
 	local rgb = Color3.fromRGB
 	local MAT = Enum.Material
@@ -4444,7 +4439,7 @@ do
 		kabutOn = on
 		terapkanAtmos()
 	end, Color3.fromRGB(160, 190, 220))
-	UI.switch(sCuaca, "Cuaca mengikuti avatar", false, function(on)
+	UI.switch(sCuaca, "Cuaca mengikuti avatar", true, function(on)
 		ikutiAvatar = on
 	end, C.aksen2)
 	UI.catatan(sCuaca, "Jika dimatikan, area cuaca tetap di lokasi saat diaktifkan. Pakai tombol Pusatkan Ulang bila kamu sudah berjalan jauh.")
@@ -4459,7 +4454,7 @@ do
 			hapusDunia()
 		end
 	end, C.hijau)
-	UI.catatan(sEntity, "Winter: hutan pinus bersalju, manusia salju, api unggun, serigala berjalan, kabut tanah. Aurora: ditambah pita cahaya di langit. Fantasi: pulau melayang, naga terbang, kristal dan jamur bercahaya, kunang-kunang, portal sihir.")
+	UI.catatan(sEntity, "Winter: hutan pinus bersalju, manusia salju, api unggun, serigala berjalan, kabut tanah. Aurora: ditambah pita cahaya di langit. Fantasi: pulau melayang, naga terbang, kristal dan jamur bercahaya, kunang-kunang, portal sihir. Entity disebar ke seluruh map dan terisi bertahap dari area terdekat.")
 
 	local barisKualitas = Instance.new("Frame")
 	barisKualitas.Size = UDim2.new(1, 0, 0, 34)
@@ -4520,7 +4515,206 @@ do
 		end
 		animList = {}
 	end
+
+-- ===== UPGRADE GRAFIK: tempel DI DALAM blok GRAFIK HD, setelah fungsi cleanupVisualEffects =====
+do
+	local Terrain = workspace:FindFirstChildOfClass("Terrain")
+	ikutiAvatar = true -- salju/hujan selalu ikut, jadi terasa di seluruh map
+
+	-- Lebih jernih: tanpa blur jauh, kabut lebih tipis
+	for _, p in pairs(PRESET) do
+		p.dof = nil
+		if p.atmos then p.atmos.Density = p.atmos.Density * 0.75 end
+	end
+
+	-- Raycast yang mengabaikan part tembus/tanpa tabrakan
+	tanah = function(x, z, dariY, panjang)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local ex = {}
+		for _, o in ipairs({folderDunia or false, folderCuaca or false, player.Character or false}) do
+			if o then table.insert(ex, o) end
+		end
+		params.FilterDescendantsInstances = ex
+		pcall(function() params.RespectCanCollide = true end)
+		local y = dariY or (ambilAnchor().Y + 60)
+		local r = workspace:Raycast(Vector3.new(x, y, z), Vector3.new(0, -(panjang or 250), 0), params)
+		if not r or r.Material == MAT.Water then return nil end
+		local m = r.Instance:FindFirstAncestorOfClass("Model")
+		if m and m:FindFirstChildOfClass("Humanoid") then return nil end
+		return r.Position, r.Normal
+	end
+
+	-- Batas map dari part yang sudah dimuat (nilai ekstrem dibuang)
+	local function batasMap()
+		local xs, zs, atas = {}, {}, 50
+		for _, o in ipairs(workspace:GetDescendants()) do
+			if o:IsA("BasePart") and o ~= Terrain and o.Anchored and o.Transparency < 1 and o.Size.Magnitude < 3000 then
+				table.insert(xs, o.Position.X)
+				table.insert(zs, o.Position.Z)
+				atas = math.max(atas, math.min(o.Position.Y + o.Size.Y / 2, 1500))
+			end
+		end
+		local pusat = ambilAnchor()
+		local function rentang(t, c)
+			table.sort(t)
+			local lo = t[math.max(1, math.floor(#t * 0.02))] or c
+			local hi = t[math.max(1, math.floor(#t * 0.98))] or c
+			-- minimal 1200 stud (untuk map terrain), maksimal 6000
+			return math.max(math.min(lo, c - 600), c - 3000), math.min(math.max(hi, c + 600), c + 3000)
+		end
+		local x1, x2 = rentang(xs, pusat.X)
+		local z1, z2 = rentang(zs, pusat.Z)
+		return x1, x2, z1, z2, atas + 100
+	end
+
+	local function isiSel(kunci, q)
+		if kunci == "fantasi" then
+			for _ = 1, 2 do kristal() jamur() pohonFantasi() end
+			if math.random() < 0.15 * q then kunangKunang(6) end
+			if math.random() < 0.05 then portal() end
+			if math.random() < 0.08 then pulau(anchor + Vector3.new(0, rand(70, 130), 0), rand(0.8, 1.5)) end
+		else
+			for _ = 1, math.ceil(5 * q) do
+				local p = titikAcak(0, 90)
+				if p then pohon(p, rand(0.8, 1.7)) end
+			end
+			for _ = 1, math.ceil(4 * q) do tambalSalju() end
+			gundukan()
+			local p = titikAcak(5, 50)
+			if p then
+				local r = math.random()
+				if r < 0.08 then manusiaSalju(p)
+				elseif r < 0.11 then apiUnggun(p)
+				elseif r < 0.16 then serigala(p, rand(12, 30), 5, 1) end
+			end
+		end
+	end
+
+	bangunDunia = function(kunci)
+		hapusDunia()
+		folderDunia = buatFolder("DoyProject_World")
+		local q, asal = kualitas, ambilAnchor()
+		local x1, x2, z1, z2, atas = batasMap()
+		local tengah = Vector3.new((x1 + x2) / 2, asal.Y, (z1 + z2) / 2)
+		local lebar = math.max(x2 - x1, z2 - z1)
+
+		-- Efek berat hanya aktif di dekat kamera
+		local jumlah, efekDekat = 0, {}
+		folderDunia.DescendantAdded:Connect(function(o)
+			if o:IsA("BasePart") then jumlah = jumlah + 1 end
+			if o:IsA("Light") or o:IsA("ParticleEmitter") or o:IsA("Fire") or o:IsA("Smoke") then
+				table.insert(efekDekat, o)
+			end
+		end)
+
+		anchor = tengah
+		if kunci == "aurora" then aurora() end
+		if kunci == "fantasi" then
+			for i = 1, 3 do
+				naga(tengah + Vector3.new(math.cos(i * 2.1) * lebar / 4, i * 15, math.sin(i * 2.1) * lebar / 4))
+			end
+		end
+		anchor = asal
+
+		local sisi = math.max(150, math.sqrt((x2 - x1) * (z2 - z1) / (70 * q)))
+		local antre = {}
+		for x = x1 + sisi / 2, x2, sisi do
+			for z = z1 + sisi / 2, z2, sisi do table.insert(antre, {x = x, z = z, coba = 0}) end
+		end
+
+		local jeda, cek = 0, 0
+		tambahAnim("dunia", function(dt, t)
+			local cam = workspace.CurrentCamera.CFrame.Position
+			for _, d in ipairs(denyut) do
+				d.l.Brightness = d.base * (1 + d.amp * math.sin(t * d.hz + d.ph))
+			end
+			if t > cek then
+				cek = t + 0.5
+				for _, e in ipairs(efekDekat) do
+					local p = e.Parent
+					if p and p:IsA("BasePart") then e.Enabled = (p.Position - cam).Magnitude < 260 end
+				end
+			end
+			if t < jeda or #antre == 0 or jumlah > 7000 * q then return end
+			jeda = t + 0.1
+			-- sel terdekat dulu; sel yang belum ter-stream dicoba lagi nanti
+			local pilih, jarak = nil, math.huge
+			for i, s in ipairs(antre) do
+				local j = (s.x - cam.X) ^ 2 + (s.z - cam.Z) ^ 2
+				if s.coba <= t and j < jarak then pilih, jarak = i, j end
+			end
+			if not pilih then return end
+			local s = antre[pilih]
+			local pos = tanah(s.x + rand(-30, 30), s.z + rand(-30, 30), atas, atas + 1000)
+			if not pos then s.coba = t + 5 return end
+			table.remove(antre, pilih)
+			local lama = anchor
+			anchor = pos
+			local ok, err = pcall(isiSel, kunci, q)
+			anchor = lama
+			if not ok then warn("[Grafik] " .. tostring(err)) end
+		end)
+	end
+
+	-- Salju di tanah seluruh map, awan, dan air
+	local balik = {}
+	local function pulihkan()
+		for _, f in ipairs(balik) do pcall(f) end
+		balik = {}
+	end
+	local function ubah(obj, prop, nilai)
+		pcall(function()
+			local lama = obj[prop]
+			obj[prop] = nilai
+			table.insert(balik, function() obj[prop] = lama end)
+		end)
+	end
+
+	local function dekor(kunci)
+		pulihkan()
+		if not PRESET[kunci] or not Terrain then return end
+		local awan = Terrain:FindFirstChildOfClass("Clouds")
+		if not awan then
+			awan = Instance.new("Clouds")
+			awan.Parent = Terrain
+			table.insert(balik, function() awan:Destroy() end)
+		end
+		ubah(awan, "Cover", kunci == "badai" and 0.85 or 0.55)
+		ubah(awan, "Density", kunci == "badai" and 0.8 or 0.35)
+		ubah(Terrain, "WaterReflectance", 1)
+		ubah(Terrain, "WaterTransparency", 0.7)
+
+		if kunci ~= "winter" and kunci ~= "aurora" then return end
+		local putih = Color3.fromRGB(235, 242, 252)
+		for _, m in ipairs({MAT.Grass, MAT.LeafyGrass, MAT.Ground, MAT.Mud, MAT.Sand}) do
+			pcall(function()
+				local lama = Terrain:GetMaterialColor(m)
+				Terrain:SetMaterialColor(m, putih)
+				table.insert(balik, function() Terrain:SetMaterialColor(m, lama) end)
+			end)
+		end
+		for _, o in ipairs(workspace:GetDescendants()) do
+			if o:IsA("BasePart") and o ~= Terrain and o.Material == MAT.Grass
+				and not (folderDunia and o:IsDescendantOf(folderDunia)) then
+				ubah(o, "Material", MAT.Snow)
+				ubah(o, "Color", putih)
+			end
+		end
+	end
+
+	local presetLama = terapkanPreset
+	terapkanPreset = function(kunci)
+		presetLama(kunci)
+		dekor(kunci)
+	end
+	local bersihLama = cleanupVisualEffects
+	cleanupVisualEffects = function()
+		pulihkan()
+		bersihLama()
+	end
 end
+end)()
 
 -- TENTANG: identitas script dan ringkasan modul.
 do
