@@ -7272,6 +7272,207 @@ end -- =========================================================================
 		end
 	end
 
+	-- ===== HUJAN LEBIH NYATA + BADAI LEBIH TERANG + GENANGAN =====
+	do
+		-- Pencahayaan badai dibuat lebih terang, suasana tetap mendung
+		local b = PRESET.badai
+		b.light.Brightness, b.light.ExposureCompensation = 2, 0.15
+		b.light.Ambient, b.light.OutdoorAmbient = rgb(135, 145, 162), rgb(155, 168, 186)
+		b.light.FogEnd = 900
+		b.atmos.Density, b.atmos.Haze = 0.26, 1.8
+		b.atmos.Color, b.atmos.Decay = rgb(172, 184, 200), rgb(120, 132, 150)
+		b.cc = { TintColor = rgb(218, 228, 242), Saturation = -0.12, Contrast = 0.1, Brightness = 0.03 }
+
+		-- Percikan air di tanah sekitar pemain
+		local function percikan()
+			local daftar = {}
+			for i = 1, math.floor(45 * kualitas) do
+				local part = P(
+					folderCuaca,
+					Vector3.new(0.05, 0.2, 0.2),
+					CFrame.new(),
+					rgb(215, 230, 245),
+					MAT.SmoothPlastic,
+					{ Shape = Enum.PartType.Cylinder, CastShadow = false, Transparency = 1 }
+				)
+				daftar[i] = { p = part, umur = rand(0, 0.35) }
+			end
+			local folder = folderCuaca
+			tambahAnim("cuaca", function(dt)
+				if not folder.Parent then
+					return false
+				end
+				local root = getRoot(player.Character)
+				if not root then return end
+				for _, d in ipairs(daftar) do
+					d.umur += dt
+					if d.umur >= 0.35 then
+						d.umur = 0
+						-- satu raycast saja agar ringan; CanQuery=false tidak ikut terkena
+						local params = RaycastParams.new()
+						params.FilterType = Enum.RaycastFilterType.Exclude
+						params.FilterDescendantsInstances = { player.Character }
+						local dari = root.Position + Vector3.new(rand(-35, 35), 50, rand(-35, 35))
+						local hasil = workspace:Raycast(dari, Vector3.new(0, -150, 0), params)
+						d.pos = hasil and hasil.Position
+					end
+					d.p.Transparency = 1
+					if d.pos then
+						local k = d.umur / 0.35
+						local lebar = 0.2 + k * 1.3
+						d.p.Size = Vector3.new(0.05, lebar, lebar)
+						d.p.CFrame = CFrame.new(d.pos + Vector3.new(0, 0.12, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+						d.p.Transparency = 0.55 + k * 0.45
+					end
+				end
+			end)
+		end
+
+		-- Tetesan berupa garis tipis (bukan tekstur partikel), jatuh pelan
+		local function tetesan()
+			local daftar, parts, posisi = {}, {}, {}
+			local root = getRoot(player.Character)
+			local pusat = root and root.Position or ambilAnchor()
+			for i = 1, math.floor(320 * kualitas) do
+				local panjang = rand(0.7, 1.3)
+				local pos = pusat + Vector3.new(rand(-45, 45), rand(-8, 40), rand(-45, 45))
+				parts[i] = P(
+					folderCuaca,
+					Vector3.new(0.05, panjang, 0.05),
+					CFrame.new(pos),
+					rgb(200, 218, 240),
+					MAT.SmoothPlastic,
+					{ CastShadow = false, Transparency = 0.45 }
+				)
+				daftar[i] = { pos = pos, laju = rand(28, 36) }
+			end
+			local folder = folderCuaca
+			tambahAnim("cuaca", function(dt)
+				if not folder.Parent then
+					return false
+				end
+				local r = getRoot(player.Character)
+				local c = r and r.Position or pusat
+				for i, d in ipairs(daftar) do
+					local x, y, z = d.pos.X, d.pos.Y - d.laju * dt, d.pos.Z
+					-- sampai di bawah atau tertinggal jauh: jatuh lagi dari atas
+					if y < c.Y - 8 or math.abs(x - c.X) > 50 or math.abs(z - c.Z) > 50 then
+						x, y, z = c.X + rand(-45, 45), c.Y + rand(28, 40), c.Z + rand(-45, 45)
+					end
+					d.pos = Vector3.new(x, y, z)
+					posisi[i] = CFrame.new(d.pos)
+				end
+				workspace:BulkMoveTo(parts, posisi, Enum.BulkMoveMode.FireCFrameChanged)
+			end)
+		end
+
+		local cuacaSebelum = mulaiCuaca
+		mulaiCuaca = function(mode)
+			cuacaSebelum(mode)
+			if mode ~= "hujan" or not weatherPart then
+				return
+			end
+			for _, e in ipairs(weatherPart:GetChildren()) do
+				if e:IsA("ParticleEmitter") then
+					e:Destroy()
+				end
+			end
+			tetesan()
+			percikan()
+		end
+
+		local folderGenangan = nil
+		local function hapusGenangan()
+			if folderGenangan then
+				folderGenangan:Destroy()
+				folderGenangan = nil
+			end
+		end
+
+		local function genangan(folder, pos)
+			local lebar = rand(3, 9)
+			for i = 1, 2 do
+				local d = i == 1 and lebar or lebar * 0.65
+				local geser = i == 1 and Vector3.zero or Vector3.new(rand(-2, 2), 0.01, rand(-2, 2))
+				P(
+					folder,
+					Vector3.new(0.06, d, d * rand(0.6, 0.9)),
+					CFrame.new(pos + geser + Vector3.new(0, 0.04, 0))
+						* CFrame.Angles(0, rand(0, 6.28), 0)
+						* CFrame.Angles(0, 0, math.pi / 2),
+					rgb(95, 115, 138),
+					MAT.SmoothPlastic,
+					{ Shape = Enum.PartType.Cylinder, CastShadow = false, Transparency = 0.45, Reflectance = 0.35 }
+				)
+			end
+		end
+
+		-- Sebar genangan ke seluruh map, dari yang terdekat
+		local function buatGenangan()
+			folderGenangan = buatFolder("DoyProject_Puddle")
+			local folder, asal = folderGenangan, ambilAnchor()
+
+			local x1, x2, z1, z2, atas = -600, 600, -600, 600, 60
+			for _, o in ipairs(workspace:GetDescendants()) do
+				if o:IsA("BasePart") and not o:IsA("Terrain") and o.Anchored and o.Transparency < 1 then
+					local d = o.Position - asal
+					if math.abs(d.X) < 3000 and math.abs(d.Z) < 3000 and math.abs(d.Y) < 500 then
+						x1, x2 = math.min(x1, d.X), math.max(x2, d.X)
+						z1, z2 = math.min(z1, d.Z), math.max(z2, d.Z)
+						atas = math.max(atas, d.Y + o.Size.Y / 2 + 20)
+					end
+				end
+			end
+
+			local jarak = math.max(20, math.sqrt((x2 - x1) * (z2 - z1) / (900 * kualitas)))
+			local sel = {}
+			for x = x1, x2, jarak do
+				for z = z1, z2, jarak do
+					table.insert(sel, { x = x, z = z })
+				end
+			end
+			table.sort(sel, function(a, b)
+				return a.x * a.x + a.z * a.z < b.x * b.x + b.z * b.z
+			end)
+
+			task.spawn(function()
+				local acak = jarak * 0.4
+				for i, sl in ipairs(sel) do
+					if folderGenangan ~= folder then
+						return
+					end
+					local pos, n = tanah(
+						asal.X + sl.x + rand(-acak, acak),
+						asal.Z + sl.z + rand(-acak, acak),
+						asal.Y + atas,
+						atas + 600
+					)
+					if pos and n.Y > 0.98 then
+						genangan(folder, pos)
+					end
+					if i % 6 == 0 then
+						task.wait()
+					end
+				end
+			end)
+		end
+
+		local presetDulu = terapkanPreset
+		terapkanPreset = function(kunci)
+			hapusGenangan()
+			presetDulu(kunci)
+			if kunci == "badai" then
+				buatGenangan()
+			end
+		end
+
+		local bersihDulu = cleanupVisualEffects
+		cleanupVisualEffects = function()
+			hapusGenangan()
+			bersihDulu()
+		end
+	end
+
 	-- ===== WINTER: salju di platform + rusa dan beruang es =====
 	do
 		local folderPlatform = nil
@@ -7312,7 +7513,7 @@ end -- =========================================================================
 				return (a - asal).Magnitude < (b - asal).Magnitude
 			end)
 
-			local jumlah, batas = 0, math.floor(300 * kualitas)
+			local jumlah, batas = 0, math.floor(480 * kualitas)
 			for _, sudut in ipairs(potongan) do
 				if sesi ~= sesiSalju then return end
 				local region = Region3.new(sudut, sudut + Vector3.new(64, 256, 64))
@@ -7328,7 +7529,7 @@ end -- =========================================================================
 									baris[iz] = MAT.Snow
 									berubah = true
 									local atas = bidang[iy + 1]
-									if atas and isi[ix][iy + 1][iz] == 0 and math.random() < 0.06 then
+									if atas and isi[ix][iy + 1][iz] == 0 and math.random() < 0.1 then
 										table.insert(permukaan, sudut + Vector3.new(
 											(ix - 0.5) * 4,
 											(iy - 1) * 4 + isi[ix][iy][iz] * 4,
@@ -7343,7 +7544,7 @@ end -- =========================================================================
 						terrain:WriteVoxels(region, 4, bahan, isi)
 						table.insert(terrainAsli, { region, asli, isi })
 						for i, pos in ipairs(permukaan) do
-							if i > 8 or jumlah >= batas then break end
+							if i > 13 or jumlah >= batas then break end
 							tumpukan(pos, rand(3, 7))
 							jumlah += 1
 						end
@@ -7425,7 +7626,7 @@ end -- =========================================================================
 			end)
 			local jumlah = 0
 			for _, o in ipairs(datar) do
-				if jumlah >= 220 then break end
+				if jumlah >= 320 then break end
 				local kecil = math.min(o.Size.X, o.Size.Z)
 				for _ = 1, math.clamp(math.floor(o.Size.X * o.Size.Z / 300), 1, 5) do
 					local d = rand(2.5, math.clamp(kecil * 0.45, 3, 9))
@@ -7526,10 +7727,128 @@ end -- =========================================================================
 			hewan("BeruangEs", badan, { x = 0.9, z = 1.6, ukuran = V(1, 2, 1.1), warna = bulu }, pusat, radius, 3, arah)
 		end
 
+		-- Pohon natal: daun berbentuk bintang bertingkat, lampu, salju, dan bintang
+		local folderPohon = nil
+		local WARNA_LAMPU = { rgb(255, 60, 60), rgb(255, 205, 70), rgb(70, 160, 255), rgb(255, 110, 200) }
+
+		local function hapusPohon()
+			if folderPohon then
+				folderPohon:Destroy()
+				folderPohon = nil
+			end
+		end
+
+		local function bola(m, cf, d, warna, bahan)
+			P(m, Vector3.new(d, d, d), cf, warna, bahan, { Shape = Enum.PartType.Ball, CastShadow = false })
+		end
+
+		local function pohonNatal(induk, pos, s)
+			local m = Instance.new("Model")
+			m.Name = "PohonNatal"
+			local dasar = CFrame.new(pos) * CFrame.Angles(0, rand(0, 6.28), 0)
+			P(m, Vector3.new(3.2 * s, 1.2 * s, 1.2 * s),
+				dasar * CFrame.new(0, 1.5 * s, 0) * CFrame.Angles(0, 0, math.pi / 2),
+				rgb(92, 62, 40), MAT.Wood, { Shape = Enum.PartType.Cylinder })
+
+			local puncak = 0
+			for i = 1, 5 do
+				local h = (5 - i * 0.8) * s -- setengah lebar tingkat
+				local tinggi = (3.6 - i * 0.2) * s
+				local y = 2.2 * s + (i - 1) * 1.75 * s
+				local hijau = rgb(20, 82, 46):Lerp(rgb(38, 112, 62), (i - 1) / 4)
+				-- dua limas diputar 45 derajat = dahan berbentuk bintang
+				for k = 0, 7 do
+					local w = Instance.new("CornerWedgePart")
+					w.Size = Vector3.new(h, tinggi, h)
+					w.CFrame = dasar * CFrame.new(0, y + tinggi / 2, 0)
+						* CFrame.Angles(0, k * math.pi / 4, 0)
+						* CFrame.new(-h / 2, 0, h / 2)
+					w.Color, w.Material = hijau, MAT.Grass
+					w.Anchored, w.CanCollide, w.CanTouch, w.CanQuery = true, false, false, false
+					w.Parent = m
+				end
+				for k = 0, 3 do
+					local putar = dasar * CFrame.Angles(0, k * math.pi / 2, 0)
+					bola(m, putar * CFrame.new(h * 0.95, y + 0.25 * s, h * 0.95), 0.7 * s, rgb(244, 248, 255), MAT.Snow)
+					local diagonal = putar * CFrame.Angles(0, math.pi / 4, 0)
+					bola(m, diagonal * CFrame.new(h * 0.9, y + 0.1 * s, h * 0.9), 0.4 * s,
+						WARNA_LAMPU[(i + k) % #WARNA_LAMPU + 1], MAT.Neon)
+				end
+				puncak = y + tinggi
+			end
+
+			for k = 0, 1 do
+				P(m, Vector3.new(1.3 * s, 1.3 * s, 0.3 * s),
+					dasar * CFrame.new(0, puncak + 0.5 * s, 0) * CFrame.Angles(0, 0, k * math.pi / 4),
+					rgb(255, 214, 80), MAT.Neon, { CastShadow = false })
+			end
+			m.Parent = induk
+		end
+
+		pohon = function() end -- pohon lama diganti pohon natal
+
+		-- Sebar pohon ke seluruh map, bertahap dari yang terdekat
+		local function sebarPohon()
+			folderPohon = buatFolder("DoyProject_Trees")
+			local folder, dunia, asal = folderPohon, folderDunia, ambilAnchor()
+			local x1, x2, z1, z2, atas = -600, 600, -600, 600, 60
+			for _, o in ipairs(workspace:GetDescendants()) do
+				if o:IsA("BasePart") and not o:IsA("Terrain") and o.Anchored and o.Transparency < 1 then
+					local d = o.Position - asal
+					if math.abs(d.X) < 3000 and math.abs(d.Z) < 3000 and math.abs(d.Y) < 500 then
+						x1, x2 = math.min(x1, d.X), math.max(x2, d.X)
+						z1, z2 = math.min(z1, d.Z), math.max(z2, d.Z)
+						atas = math.max(atas, d.Y + o.Size.Y / 2 + 20)
+					end
+				end
+			end
+
+			local jarak = math.max(32, math.sqrt((x2 - x1) * (z2 - z1) / (180 * kualitas)))
+			local sel = {}
+			for x = x1, x2, jarak do
+				for z = z1, z2, jarak do
+					table.insert(sel, { x = x, z = z })
+				end
+			end
+			table.sort(sel, function(a, b)
+				return a.x * a.x + a.z * a.z < b.x * b.x + b.z * b.z
+			end)
+
+			task.spawn(function()
+				for i, sl in ipairs(sel) do
+					-- berhenti jika preset berganti atau entity dimatikan
+					if folderPohon ~= folder or folderDunia ~= dunia then
+						break
+					end
+					local x = asal.X + sl.x + rand(-jarak, jarak) * 0.35
+					local z = asal.Z + sl.z + rand(-jarak, jarak) * 0.35
+					-- jangan tumbuh tepat di posisi awal pemain
+					if (Vector3.new(x, asal.Y, z) - asal).Magnitude > 14 then
+						local pos = tanah(x, z, asal.Y + atas, atas + 600)
+						if pos then
+							pohonNatal(folder, pos, rand(0.8, 1.5))
+						end
+					end
+					if i % 4 == 0 then
+						task.wait()
+					end
+				end
+			end)
+		end
+
 		local duniaLama = bangunDunia
 		bangunDunia = function(kunci)
+			hapusPohon()
 			duniaLama(kunci)
-			if kunci ~= "winter" or not folderDunia then
+			if (kunci ~= "winter" and kunci ~= "aurora") or not folderDunia then
+				return
+			end
+			sebarPohon()
+			local pohonIni = folderPohon -- hanya pohon milik dunia ini yang dihapus
+			folderDunia.Destroying:Connect(function()
+				pohonIni:Destroy()
+			end)
+			if kunci ~= "winter" then
 				return
 			end
 			local a = ambilAnchor()
