@@ -2360,7 +2360,7 @@ local NAV = {
 	{ key = "pengaturan", teks = "⚙   Pengaturan" },
 	{ key = "movement", teks = "➤   Movement" },
 	{ key = "gerobak", teks = "🛒  Gerobak" },
-	{ key = "tentang", teks = "◈   Tentang" },
+	{ key = "vr", teks = "🥽  VR" },
 }
 local NAVBTN = {}
 local NAVY = {}
@@ -2776,7 +2776,7 @@ HAL.emote = halamanBebas()
 HAL.animasi = halamanBebas()
 HAL.movement = halamanBebas()
 HAL.gerobak = halamanGulir()
-HAL.tentang = halamanGulir()
+HAL.vr = halamanGulir()
 
 ----------------------------------------------------------------
 -- HALAMAN: PENGATURAN AUTO SAPA
@@ -3351,12 +3351,12 @@ end
 		end
 	end
 
-	for i, info in ipairs({ { "teleport", "Teleport" }, { "spectator", "Spectator" }, { "sync", "Sync Emote" }, { "vr", "VR" } }) do
+	for i, info in ipairs({ { "teleport", "Teleport" }, { "spectator", "Spectator" }, { "sync", "Sync Emote" } }) do
 		local kunci = info[1]
 		local b = UI.tombol(hal, info[2], C.aksen, 0, 32)
-		b.Size = UDim2.new(1 / 4, -4, 0, 32)
-		b.Position = UDim2.new((i - 1) / 4, (i - 1) * 2, 0, 0)
-		b.TextSize = 12
+		b.Size = UDim2.new(1 / 3, -4, 0, 32)
+		b.Position = UDim2.new((i - 1) / 3, (i - 1) * 2, 0, 0)
+		b.TextSize = 13
 		tombolTab[kunci] = b
 
 		local f = Instance.new("Frame")
@@ -3366,7 +3366,6 @@ end
 		f.Visible = false
 		f.Parent = hal
 		halaman[kunci] = f
-		if kunci == "vr" then UI.tabVR = f end
 
 		b.MouseButton1Click:Connect(function()
 			bukaTab(kunci)
@@ -6280,25 +6279,6 @@ end -- =========================================================================
 	end
 end)()
 
--- TENTANG: identitas script dan ringkasan modul.
-do
-	local about = UI.seksi(HAL.tentang, "DoyProject")
-	UI.catatan(
-		about,
-		"DoyProject adalah toolkit Roblox dengan antarmuka dark-violet untuk mengelola sapaan otomatis, emote, paket animasi, dan sinkronisasi emote."
-	)
-	local modules = UI.seksi(HAL.tentang, "Modul")
-	UI.catatan(
-		modules,
-		"Beranda — koleksi emote dan paket animasi favorit.\nGrafik — cuaca salju/hujan, kabut, preset suasana, dan pencahayaan.\nPengaturan — radius, cooldown, pesan, serta waypoint Auto Sapa.\nSync — meniru emote pemain yang dipilih."
-	)
-	local build = UI.seksi(HAL.tentang, "Informasi")
-	UI.catatan(
-		build,
-		"Nama aplikasi: DoyProject\nAntarmuka: Midnight Violet\nFitur visual: Salju 3D HD, hujan, kabut, Winter HD, senja, malam, dan bloom"
-	)
-end
-
 ----------------------------------------------------------------
 -- NAVIGASI & JENDELA
 ----------------------------------------------------------------
@@ -6307,7 +6287,7 @@ local PAGE = {
 	grafik = "grafik",
 	pengaturan = "utama",
 	movement = "movement",
-	tentang = "tentang",
+	vr = "vr",
 	emote = "emote",
 	animasi = "animasi",
 }
@@ -6319,7 +6299,7 @@ local JUDUL = {
 	animasi = "Cari dan terapkan paket animasi karakter",
 	movement = "Teleport, spectator, dan sync emote",
 	gerobak = "Cari, duduk, dan kendalikan grobak",
-	tentang = "Informasi tentang DoyProject",
+	vr = "Gerakkan kepala dan tangan seperti VR",
 }
 local tabAktif = nil
 
@@ -6778,10 +6758,7 @@ do
 		lepas:Disconnect()
 	end)
 
-	local gulir = halamanGulir()
-	gulir.Parent = UI.tabVR
-	gulir.Visible = true
-	local seksi = UI.seksi(gulir, "VR Keyboard / HP")
+	local seksi = UI.seksi(HAL.vr, "VR Keyboard / HP")
 	UI.switch(seksi, "Aktifkan VR", false, setAktif, C.hijau)
 	UI.catatan(seksi, "Kepala dan badan mengikuti kamera. Zoom sampai orang pertama untuk melihat tangan.\n"
 		.. "Keyboard: tahan Q (tangan kiri) atau E (tangan kanan), lalu arahkan kamera.\n"
