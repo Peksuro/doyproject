@@ -2485,7 +2485,7 @@ local NAV = {
 	{ key = "pengaturan", teks = "⚙   Pengaturan" },
 	{ key = "movement", teks = "➤   Movement" },
 	{ key = "gerobak", teks = "🛒  Gerobak" },
-	{ key = "pengguna", teks = "☺   Pengguna Script" },
+	{ key = "pengguna", teks = "☺   Pengguna SC" },
 }
 if WL.owner then
 	table.insert(NAV, { key = "whitelist", teks = "★   Whitelist" })
@@ -8607,15 +8607,22 @@ do
 			Enum.Font.GothamBold
 		)
 		nama.Position = UDim2.new(0, 56, 0, 8)
-		nama.Size = UDim2.new(1, -140, 0, 18)
+		nama.Size = UDim2.new(1, -206, 0, 18)
 		nama.TextTruncate = Enum.TextTruncate.AtEnd
 
 		local usn = UI.label(b, "@" .. p.Name, 12, C.redup)
 		usn.Position = UDim2.new(0, 56, 0, 27)
-		usn.Size = UDim2.new(1, -140, 0, 16)
+		usn.Size = UDim2.new(1, -206, 0, 16)
 		usn.TextTruncate = Enum.TextTruncate.AtEnd
 
 		if p ~= player then
+			local minta = UI.tombol(b, "Tarik", C.hijau, 60, 32)
+			minta.Position = UDim2.new(1, -144, 0, 10)
+			minta.TextSize = 12
+			minta.MouseButton1Click:Connect(function()
+				UI.mintaTarik(p, minta)
+			end)
+
 			local tp = UI.tombol(b, "Teleport", C.aksen, 72, 32)
 			tp.Position = UDim2.new(1, -78, 0, 10)
 			tp.TextSize = 12
@@ -8669,6 +8676,157 @@ do
 	end)
 end
 
+----------------------------------------------------------------
+-- TARIK ANTAR PENGGUNA (harus disetujui penerima)
+----------------------------------------------------------------
+do
+	local jalan, izinkan = true, true
+	local sinyal, kotak = nil, nil
+	local tadiAktif, jedaSampai = {}, {} -- per pengirim (UserId)
+
+	local function kodeMinta(p)
+		return 4 + (p.UserId % 997) * 0.001
+	end
+
+	local function humDari(p)
+		return p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+	end
+
+	local function tutupKotak()
+		if kotak then
+			kotak:Destroy()
+			kotak = nil
+		end
+	end
+
+	function UI.mintaTarik(target, tombol)
+		local hum = humDari(player)
+		local animator = hum and hum:FindFirstChildOfClass("Animator")
+		if sinyal or not animator then
+			return
+		end
+		local a = Instance.new("Animation")
+		a.AnimationId = hum.RigType == Enum.HumanoidRigType.R15 and "rbxassetid://507770453"
+			or "rbxassetid://128853357"
+		sinyal = animator:LoadAnimation(a)
+		sinyal.Priority = Enum.AnimationPriority.Core
+		sinyal.Looped = true
+		sinyal:Play(0, 0.001, kodeMinta(target))
+		tombol.Text = "Meminta"
+		task.delay(3, function()
+			if sinyal then
+				sinyal:Stop(0)
+				sinyal = nil
+			end
+			if tombol.Parent then
+				tombol.Text = "Tarik"
+			end
+		end)
+	end
+
+	local function terima(pengirim)
+		local char = player.Character
+		local hum = humDari(player)
+		local tujuan = pengirim.Character and pengirim.Character:FindFirstChild("HumanoidRootPart")
+		if not (hum and tujuan) or hum.Health <= 0 then
+			return
+		end
+		if UI.hentikanTempel then
+			UI.hentikanTempel()
+		end
+		if hum.SeatPart then
+			hum.Sit = false
+			task.wait(0.1)
+		end
+		char:PivotTo(tujuan.CFrame * CFrame.new(0, 0, 4))
+	end
+
+	local function tanya(pengirim)
+		local f = Instance.new("Frame")
+		f.Size = UDim2.fromOffset(250, 92)
+		f.Position = UDim2.new(0.5, -125, 0, 110)
+		f.BackgroundColor3 = C.side
+		f.ZIndex = 60
+		f.Parent = gui
+		Instance.new("UICorner", f).CornerRadius = UDim.new(0, 12)
+
+		local l = UI.label(f, pengirim.DisplayName .. " (@" .. pengirim.Name .. ") ingin menarikmu", 13, C.teks, Enum.Font.GothamBold)
+		l.Size = UDim2.new(1, -16, 0, 40)
+		l.Position = UDim2.new(0, 8, 0, 4)
+		l.TextWrapped = true
+		l.ZIndex = 61
+
+		for i, d in ipairs({ { "Terima", C.hijau }, { "Tolak", C.merah } }) do
+			local b = UI.tombol(f, d[1], d[2], 113, 34)
+			b.Position = UDim2.new(0, i == 1 and 8 or 129, 0, 50)
+			b.ZIndex = 61
+			b.MouseButton1Click:Connect(function()
+				tutupKotak()
+				if i == 1 then
+					task.spawn(terima, pengirim)
+				else
+					jedaSampai[pengirim.UserId] = os.clock() + 30
+				end
+			end)
+		end
+
+		kotak = f
+		task.delay(15, function()
+			if kotak == f then
+				tutupKotak()
+			end
+		end)
+	end
+
+	task.spawn(function()
+		while jalan do
+			pcall(function()
+				for _, p in ipairs(Players:GetPlayers()) do
+					local hum = p ~= player and humDari(p)
+					local animator = hum and hum:FindFirstChildOfClass("Animator")
+					local aktifMinta = false
+					if animator then
+						for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+							if math.abs(t.Speed - kodeMinta(player)) < 0.0004 then
+								aktifMinta = true
+							end
+						end
+					end
+					if
+						aktifMinta
+						and not tadiAktif[p.UserId]
+						and izinkan
+						and not kotak
+						and os.clock() >= (jedaSampai[p.UserId] or 0)
+					then
+						tanya(p)
+					end
+					tadiAktif[p.UserId] = aktifMinta
+				end
+			end)
+			task.wait(0.3)
+		end
+	end)
+
+	local sk = UI.seksi(HAL.setelan, "Permintaan tarik")
+	UI.switch(sk, "Izinkan permintaan tarik", true, function(nyala)
+		izinkan = nyala
+		if not nyala then
+			tutupKotak()
+		end
+	end, C.hijau)
+	UI.catatan(sk, "Kamu selalu ditanya dulu. Setelah ditolak, pengirim yang sama diabaikan 30 detik.")
+
+	function UI.bersihkanMinta()
+		jalan = false
+		tutupKotak()
+		if sinyal then
+			sinyal:Stop(0)
+			sinyal = nil
+		end
+	end
+end
+
 -- Cleanup total (tombol X atau eksekusi ulang)
 local function cleanup()
 	aktif = false
@@ -8676,6 +8834,7 @@ local function cleanup()
 	Sync.bersihkan()
 	UI.bersihkanLogo()
 	UI.bersihkanTarik()
+	UI.bersihkanMinta()
 	matikanWaypoint()
 	matikan()
 	stopEmote()
