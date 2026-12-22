@@ -3329,7 +3329,26 @@ local refreshDashboardFavorites
 			FX.tween(outline, FX.CEPAT, {Color = C.garis, Transparency = 0.34})
 		end)
 		tile.MouseButton1Click:Connect(function()
-			if pilihTab then pilihTab(targetTab) end
+			-- Kartu animasi tetap membuka katalog
+			if jenis ~= "emote" then
+				if pilihTab then pilihTab(targetTab) end
+				return
+			end
+			task.spawn(function()
+				-- Ketuk kartu yang sama sekali lagi untuk berhenti
+				if trackAktif and Fav.sedangMain == item.id then
+					stopEmote()
+					Fav.sedangMain = nil
+					return
+				end
+				name.Text = "Memuat..."
+				local ok = mainkanEmote({nama = item.nama, assetId = item.id})
+				Fav.sedangMain = ok and item.id or nil
+				if not name.Parent then return end
+				name.Text = ok and "▶ Dimainkan" or "Gagal dimainkan"
+				task.wait(1.5)
+				if name.Parent then name.Text = tostring(item.nama) end
+			end)
 		end)
 	end
 
