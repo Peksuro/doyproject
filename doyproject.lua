@@ -1665,15 +1665,15 @@ local C = {
 	bg = Color3.fromRGB(13, 17, 29),
 	side = Color3.fromRGB(10, 14, 25),
 	kartu = Color3.fromRGB(21, 28, 46),
-	kartuItem = Color3.fromRGB(28, 37, 60),
-	input = Color3.fromRGB(24, 33, 53),
+	kartuItem = Color3.fromRGB(33, 44, 72),
+	input = Color3.fromRGB(42, 55, 86),
 	garis = Color3.fromRGB(67, 82, 119),
 	aksen = Color3.fromRGB(99, 102, 241),
 	aksen2 = Color3.fromRGB(167, 139, 250),
 	teks = Color3.fromRGB(248, 249, 255),
-	redup = Color3.fromRGB(179, 190, 213),
-	hijau = Color3.fromRGB(45, 190, 130),
-	merah = Color3.fromRGB(237, 91, 112),
+	redup = Color3.fromRGB(196, 206, 228),
+	hijau = Color3.fromRGB(22, 150, 102),
+	merah = Color3.fromRGB(214, 62, 88),
 	emas = Color3.fromRGB(234, 179, 8),
 	emasGelap = Color3.fromRGB(125, 87, 22),
 }
@@ -1701,8 +1701,8 @@ function FX.tombol(b)
 	local dasar = b.BackgroundColor3
 	local grad = Instance.new("UIGradient")
 	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, dasar:Lerp(Color3.new(1, 1, 1), 0.10)),
-		ColorSequenceKeypoint.new(1, dasar:Lerp(Color3.new(0, 0, 0), 0.12)),
+		ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(218, 218, 228)),
 	})
 	grad.Rotation = 90
 	grad.Parent = b
@@ -2263,7 +2263,7 @@ end
 
 -- Teks info di dasar halaman
 function UI.info(induk, teks)
-	local l = UI.label(induk, teks or "", 11, C.redup)
+	local l = UI.label(induk, teks or "", 12, C.redup)
 	l.Size = UDim2.new(1, 0, 0, 28)
 	l.Position = UDim2.new(0, 0, 1, -28)
 	l.BackgroundColor3 = C.kartu
@@ -2595,7 +2595,7 @@ do
 		FX.tween(lblPill, FX.CEPAT, { TextColor3 = hidup and C.teks or C.redup })
 		if statusHeaderText then
 			statusHeaderText.Text = hidup and "Status: Aktif" or "Status: Idle"
-			FX.tween(statusHeaderText, FX.CEPAT, { TextColor3 = hidup and C.hijau or C.redup })
+			FX.tween(statusHeaderText, FX.CEPAT, { TextColor3 = hidup and Color3.fromRGB(74, 222, 155) or C.redup })
 		end
 		if statusHeaderDot then
 			FX.tween(statusHeaderDot, FX.CEPAT, { BackgroundColor3 = hidup and C.hijau or C.redup })
@@ -6996,7 +6996,7 @@ if WL.owner then
 					local pr = data and presensi[data.id]
 					local teks, warna, kelompok = "Status tidak diketahui", C.redup, 3000
 					if diSini then
-						teks, warna, kelompok = "Online • " .. namaMap() .. " (server ini)", C.hijau, 1000
+						teks, warna, kelompok = "Online • " .. namaMap() .. " (server ini)", Color3.fromRGB(74, 222, 155), 1000
 						online += 1
 					elseif pr and pr.userPresenceType == 0 then
 						teks, kelompok = "Offline", 2000
@@ -7014,7 +7014,7 @@ if WL.owner then
 						else
 							teks = "Online • tidak sedang bermain"
 						end
-						warna, kelompok = C.hijau, 1000
+						warna, kelompok = Color3.fromRGB(74, 222, 155), 1000
 						online += 1
 					else
 						belum += 1
