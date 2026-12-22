@@ -2682,7 +2682,7 @@ btnMin.TextSize = 18
 -- Logo dibuat dari UI primitives agar tidak membutuhkan asset ID eksternal.
 local miniLogo = Instance.new("TextButton")
 miniLogo.Name = "AutoSapaMiniLogo"
-miniLogo.Size = UDim2.fromOffset(68, 68)
+miniLogo.Size = UDim2.fromOffset(44, 44)
 miniLogo.AnchorPoint = Vector2.new(0.5, 0.5)
 miniLogo.Position = UDim2.new(0.5, 0, 0.5, 0)
 miniLogo.BackgroundColor3 = C.side
@@ -2691,87 +2691,49 @@ miniLogo.AutoButtonColor = false
 miniLogo.Visible = false
 miniLogo.ZIndex = 50
 miniLogo.Parent = gui
-Instance.new("UICorner", miniLogo).CornerRadius = UDim.new(0, 19)
+Instance.new("UICorner", miniLogo).CornerRadius = UDim.new(1, 0)
 
 local miniGradient = Instance.new("UIGradient")
-miniGradient.Color = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(37, 28, 78)),
-	ColorSequenceKeypoint.new(0.55, Color3.fromRGB(20, 22, 48)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 17, 35)),
-})
-miniGradient.Rotation = 35
+miniGradient.Color = ColorSequence.new(Color3.fromRGB(44, 32, 92), Color3.fromRGB(8, 12, 28))
+miniGradient.Rotation = 90
 miniGradient.Parent = miniLogo
 
+-- Cincin neon: warna gradasi yang berputar
 local miniStroke = Instance.new("UIStroke")
-miniStroke.Color = C.aksen2
+miniStroke.Color = Color3.new(1, 1, 1)
 miniStroke.Thickness = 2
 miniStroke.Transparency = 0.12
 miniStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 miniStroke.Parent = miniLogo
 
-local miniOrbit = Instance.new("Frame")
-miniOrbit.Name = "Orbit"
-miniOrbit.Size = UDim2.new(0, 45, 0, 25)
-miniOrbit.Position = UDim2.new(0.5, -22, 0.5, -12)
-miniOrbit.BackgroundTransparency = 1
-miniOrbit.Rotation = -28
-miniOrbit.ZIndex = 51
-miniOrbit.Parent = miniLogo
-local miniOrbitStroke = Instance.new("UIStroke")
-miniOrbitStroke.Color = Color3.fromRGB(168, 85, 247)
-miniOrbitStroke.Thickness = 2.2
-miniOrbitStroke.Transparency = 0.12
-miniOrbitStroke.Parent = miniOrbit
-Instance.new("UICorner", miniOrbit).CornerRadius = UDim.new(1, 0)
+do
+	local cincin = Instance.new("UIGradient")
+	cincin.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(56, 189, 248)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(192, 132, 252)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(244, 114, 182)),
+	})
+	cincin.Parent = miniStroke
+	TweenService:Create(
+		cincin,
+		TweenInfo.new(2.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1),
+		{ Rotation = 360 }
+	):Play()
 
-local miniBubble = Instance.new("Frame")
-miniBubble.Name = "SpeechBubble"
-miniBubble.Size = UDim2.fromOffset(39, 34)
-miniBubble.Position = UDim2.new(0.5, -19, 0.5, -17)
-miniBubble.BackgroundColor3 = Color3.fromRGB(232, 230, 255)
-miniBubble.BorderSizePixel = 0
-miniBubble.ZIndex = 52
-miniBubble.Parent = miniLogo
-Instance.new("UICorner", miniBubble).CornerRadius = UDim.new(0, 11)
-local miniTail = Instance.new("Frame")
-miniTail.Size = UDim2.fromOffset(10, 10)
-miniTail.Position = UDim2.new(0, 5, 1, -5)
-miniTail.Rotation = 35
-miniTail.BackgroundColor3 = Color3.fromRGB(232, 230, 255)
-miniTail.BorderSizePixel = 0
-miniTail.ZIndex = 51
-miniTail.Parent = miniBubble
-local miniHi = Instance.new("TextLabel")
-miniHi.BackgroundTransparency = 1
-miniHi.Size = UDim2.new(1, 0, 1, 0)
-miniHi.Text = "D"
-miniHi.TextColor3 = Color3.fromRGB(54, 39, 112)
-miniHi.Font = Enum.Font.GothamBlack
-miniHi.TextSize = 17
-miniHi.ZIndex = 53
-miniHi.Parent = miniBubble
-
-local miniStar = Instance.new("TextLabel")
-miniStar.BackgroundTransparency = 1
-miniStar.Size = UDim2.fromOffset(22, 22)
-miniStar.Position = UDim2.new(0, 2, 0, 1)
-miniStar.Text = "★"
-miniStar.TextColor3 = Color3.fromRGB(255, 205, 75)
-miniStar.Font = Enum.Font.GothamBold
-miniStar.TextSize = 18
-miniStar.ZIndex = 55
-miniStar.Parent = miniLogo
-
-local miniSpark = Instance.new("TextLabel")
-miniSpark.BackgroundTransparency = 1
-miniSpark.Size = UDim2.fromOffset(14, 14)
-miniSpark.Position = UDim2.new(1, -17, 1, -18)
-miniSpark.Text = "✦"
-miniSpark.TextColor3 = Color3.fromRGB(129, 140, 248)
-miniSpark.Font = Enum.Font.GothamBold
-miniSpark.TextSize = 13
-miniSpark.ZIndex = 55
-miniSpark.Parent = miniLogo
+	local huruf = Instance.new("TextLabel")
+	huruf.BackgroundTransparency = 1
+	huruf.Size = UDim2.new(1, 0, 1, 0)
+	huruf.Text = "D"
+	huruf.TextColor3 = Color3.new(1, 1, 1)
+	huruf.Font = Enum.Font.GothamBlack
+	huruf.TextSize = 22
+	huruf.ZIndex = 52
+	huruf.Parent = miniLogo
+	local warnaHuruf = Instance.new("UIGradient")
+	warnaHuruf.Color = ColorSequence.new(Color3.fromRGB(224, 242, 254), Color3.fromRGB(167, 139, 250))
+	warnaHuruf.Rotation = 90
+	warnaHuruf.Parent = huruf
+end
 
 local miniScale = Instance.new("UIScale")
 miniScale.Parent = miniLogo
@@ -7977,7 +7939,6 @@ do
 
 	-- Logo header dan logo mini berdenyut halus
 	ulang(brandMarkStroke, 1.6, { Transparency = 0.7 }, true)
-	ulang(miniOrbit, 2.4, { Rotation = 28 }, true)
 
 	-- Kartu diberi kilau dari atas dan garis tepi tipis
 	local function hiasKartu(obj)
