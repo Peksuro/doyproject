@@ -3478,11 +3478,11 @@ end
 		end
 	end
 
-	for i, info in ipairs({ { "teleport", "Teleport" }, { "spectator", "Spectator" }, { "sync", "Sync Emote" } }) do
+	for i, info in ipairs({ { "teleport", "Teleport" }, { "spectator", "Spectator" }, { "sync", "Sync Emote" }, { "tempel", "Tempel" } }) do
 		local kunci = info[1]
 		local b = UI.tombol(hal, info[2], C.aksen, 0, 32)
-		b.Size = UDim2.new(1 / 3, -4, 0, 32)
-		b.Position = UDim2.new((i - 1) / 3, (i - 1) * 2, 0, 0)
+		b.Size = UDim2.new(1 / 4, -4, 0, 32)
+		b.Position = UDim2.new((i - 1) / 4, (i - 1) * 2, 0, 0)
 		b.TextSize = 13
 		tombolTab[kunci] = b
 
@@ -3638,6 +3638,9 @@ end
 				info.Text = "Karakter belum termuat (terlalu jauh atau sedang respawn)."
 				return
 			end
+			if UI.hentikanTempel then
+				UI.hentikanTempel()
+			end
 			if hum.SeatPart then
 				hum.Sit = false
 				task.wait(0.1)
@@ -3781,6 +3784,188 @@ end
 			Sync.berhenti()
 			info.Text = "Sync dihentikan."
 		end)
+	end
+
+	----------------------------------------------------------------
+	-- Tempel Pemain (piggyback, duduk di kepala, backpack, dll)
+	----------------------------------------------------------------
+	do
+		local f = halaman.tempel
+		local MODE = {
+			-- offset relatif ke HumanoidRootPart target (Z positif = belakang)
+			{ nama = "Piggyback", offset = CFrame.new(0, 0.9, 1.1), duduk = true },
+			{ nama = "Di Kepala", offset = CFrame.new(0, 2.6, 0), duduk = true },
+			{ nama = "Backpack", offset = CFrame.new(0, 0.3, 1.1) * CFrame.Angles(0, math.pi, 0) },
+			{ nama = "Di Bahu", offset = CFrame.new(1.4, 2, 0), duduk = true },
+			{ nama = "Gendong Depan", offset = CFrame.new(0, 0.4, -1.3) * CFrame.Angles(0, math.pi, 0) },
+			{ nama = "Di Samping", offset = CFrame.new(2.2, 0, 0) },
+		}
+		local mode = MODE[1]
+		local target = nil
+		local naik, mundur = 0, 0
+		local prediksi = true
+		local koneksi = {}
+		local tabrakan = {} -- nilai CanCollide asli milik karakter sendiri
+
+		local wadah = Instance.new("Frame")
+		wadah.Size = UDim2.new(1, 0, 1, -104)
+		wadah.BackgroundTransparency = 1
+		wadah.Parent = f
+
+		local info = UI.info(f, "Pilih pemain, pilih gaya, lalu tekan Tempel.")
+
+		local function humSaya()
+			return player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		end
+
+		local function berhenti()
+			if #koneksi == 0 then
+				return
+			end
+			for _, c in ipairs(koneksi) do
+				c:Disconnect()
+			end
+			table.clear(koneksi)
+			for part, nilai in pairs(tabrakan) do
+				if part.Parent then
+					part.CanCollide = nilai
+				end
+			end
+			table.clear(tabrakan)
+			local hum = humSaya()
+			if hum then
+				hum.Sit = false
+				hum.PlatformStand = false
+				hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+			end
+			info.Text = "Tempelan dilepas."
+		end
+
+		-- Matikan tabrakan sendiri agar target tidak terdorong/terlempar
+		local function tanpaTabrakan()
+			local char = player.Character
+			if not char then
+				return
+			end
+			for _, part in ipairs(char:GetDescendants()) do
+				if part:IsA("BasePart") and part.CanCollide then
+					tabrakan[part] = true
+					part.CanCollide = false
+				end
+			end
+		end
+
+		local function ikuti()
+			local hum = humSaya()
+			local root = getRoot(player.Character)
+			local tRoot = target and getRoot(target.Character)
+			if not (hum and root and tRoot) or hum.Health <= 0 then
+				return
+			end
+			if hum.Sit ~= (mode.duduk == true) then
+				hum.Sit = mode.duduk == true
+			end
+			hum.PlatformStand = not mode.duduk
+
+			local dasar = tRoot.CFrame
+			if prediksi then
+				-- kompensasi ping: maju sedikit searah gerak target
+				local detik = math.clamp(player:GetNetworkPing() * 2, 0, 0.25)
+				dasar += tRoot.AssemblyLinearVelocity * detik
+			end
+			root.CFrame = dasar * CFrame.new(0, naik, mundur) * mode.offset
+			root.AssemblyLinearVelocity = tRoot.AssemblyLinearVelocity
+			root.AssemblyAngularVelocity = Vector3.zero
+		end
+
+		local function mulai()
+			if not target then
+				info.Text = "Pilih pemain dulu."
+				return
+			end
+			if not getRoot(target.Character) then
+				info.Text = "Karakter target belum termuat."
+				return
+			end
+			if #koneksi == 0 then
+				local hum = humSaya()
+				if hum and hum.SeatPart then
+					hum.Sit = false
+					task.wait(0.1)
+					if #koneksi > 0 then
+						return
+					end
+				end
+				table.insert(koneksi, RunService.Stepped:Connect(function()
+					tanpaTabrakan()
+					ikuti()
+				end))
+				table.insert(koneksi, RunService.Heartbeat:Connect(ikuti))
+				table.insert(koneksi, RunService.RenderStepped:Connect(ikuti))
+			end
+			info.Text = mode.nama .. " ke " .. target.DisplayName
+		end
+
+		local daftar = daftarPemain(wadah, 0, function(p)
+			target = p
+			info.Text = "Dipilih: " .. p.DisplayName
+		end, function()
+			target = nil
+			berhenti()
+			info.Text = "Pemain yang dipilih sudah keluar."
+		end)
+
+		local function tombolKecil(teks, warna, kolom, jumlah, y)
+			local b = UI.tombol(f, teks, warna, 0, 30)
+			b.Size = UDim2.new(1 / jumlah, -4, 0, 30)
+			b.Position = UDim2.new((kolom - 1) / jumlah, (kolom - 1) * 2, 1, y)
+			b.TextSize = 12
+			return b
+		end
+
+		local tombolMode = {}
+		for i, m in ipairs(MODE) do
+			local b = tombolKecil(m.nama, C.aksen, (i - 1) % 3 + 1, 3, i <= 3 and -172 or -138)
+			b.BackgroundTransparency = m == mode and 0 or 0.65
+			tombolMode[i] = b
+			b.MouseButton1Click:Connect(function()
+				mode = m
+				naik, mundur = 0, 0
+				for j, t in ipairs(tombolMode) do
+					t.BackgroundTransparency = j == i and 0 or 0.65
+				end
+				info.Text = "Gaya: " .. m.nama
+			end)
+		end
+
+		-- Penyesuaian posisi (ukuran avatar berbeda-beda)
+		for i, d in ipairs({
+			{ "Naik", 0.2, 0 },
+			{ "Turun", -0.2, 0 },
+			{ "Maju", 0, -0.2 },
+			{ "Mundur", 0, 0.2 },
+		}) do
+			tombolKecil(d[1], C.input, i, 5, -104).MouseButton1Click:Connect(function()
+				naik += d[2]
+				mundur += d[3]
+			end)
+		end
+		local btnPrediksi = tombolKecil("Prediksi: ON", C.input, 5, 5, -104)
+		btnPrediksi.MouseButton1Click:Connect(function()
+			prediksi = not prediksi
+			btnPrediksi.Text = prediksi and "Prediksi: ON" or "Prediksi: OFF"
+		end)
+
+		local aksi = UI.barisAksi(f)
+		local btnMulai = UI.tombol(aksi, "Tempel", C.hijau, 0, 34)
+		btnMulai.Size = UDim2.new(0.5, -3, 1, 0)
+		local btnLepas = UI.tombol(aksi, "Lepas", C.merah, 0, 34)
+		btnLepas.Size = UDim2.new(0.5, -3, 1, 0)
+		btnLepas.Position = UDim2.new(0.5, 3, 0, 0)
+		btnMulai.MouseButton1Click:Connect(mulai)
+		btnLepas.MouseButton1Click:Connect(berhenti)
+
+		UI.hentikanTempel = berhenti
 	end
 
 	bukaTab("teleport")
@@ -7717,6 +7902,7 @@ local function cleanup()
 	pRemoving:Disconnect()
 	pcall(function()
 		UI.hentikanSpectator()
+		UI.hentikanTempel()
 		for _, koneksi in ipairs(UI.koneksiPemain) do
 			koneksi:Disconnect()
 		end
