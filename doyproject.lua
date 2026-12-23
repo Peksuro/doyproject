@@ -2202,38 +2202,56 @@ function UI.kartuHasil(frame, i, item, jenisThumb, onKlik, jenisFav, onFavChange
 	gambar.Parent = kartu
 	Instance.new("UICorner", gambar).CornerRadius = UDim.new(0, 8)
 
+	-- hanya bintang, tanpa kotak latar
 	local bintang = Instance.new("TextButton")
 	bintang.Name = "FavoriteStar"
-	bintang.Size = UDim2.new(0, 27, 0, 27)
-	bintang.Position = UDim2.new(0, 8, 0, 8)
-	bintang.BackgroundColor3 = C.side
-	bintang.BackgroundTransparency = 0.08
+	bintang.Size = UDim2.new(0, 30, 0, 30)
+	bintang.Position = UDim2.new(0, 6, 0, 6)
+	bintang.BackgroundTransparency = 1
 	bintang.BorderSizePixel = 0
 	bintang.AutoButtonColor = false
 	bintang.Font = Enum.Font.GothamBold
-	bintang.TextSize = 21
+	bintang.TextSize = 25
+	bintang.TextStrokeColor3 = Color3.new(0, 0, 0)
+	bintang.TextStrokeTransparency = 0.4 -- agar tetap terlihat di gambar terang
 	bintang.ZIndex = 5
 	bintang.Parent = kartu
-	Instance.new("UICorner", bintang).CornerRadius = UDim.new(0, 8)
-	local garisBintang = Instance.new("UIStroke")
-	garisBintang.Thickness = 1
-	garisBintang.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	garisBintang.Parent = bintang
+
+	-- kilau: garis putih yang menyapu bintang emas berulang kali
+	local kilau = Instance.new("UIGradient")
+	local emas = Color3.fromRGB(255, 185, 25)
+	kilau.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, emas),
+		ColorSequenceKeypoint.new(0.35, emas),
+		ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(0.65, emas),
+		ColorSequenceKeypoint.new(1, emas),
+	})
+	kilau.Rotation = 25
+	kilau.Offset = Vector2.new(-1, 0)
+	kilau.Parent = bintang
+	TweenService:Create(
+		kilau,
+		TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, 0.8),
+		{ Offset = Vector2.new(1, 0) }
+	):Play()
+
+	local skala = Instance.new("UIScale")
+	skala.Parent = bintang
 
 	local sudahFavorit = jenisFav ~= nil and Fav.ada(jenisFav, item.id) or false
 	local function gambarBintang()
 		bintang.Text = sudahFavorit and "★" or "☆"
-		bintang.TextColor3 = sudahFavorit and C.emas or C.redup
-		garisBintang.Color = sudahFavorit and C.emas or C.garis
-		garisBintang.Transparency = sudahFavorit and 0.12 or 0.45
+		bintang.TextColor3 = sudahFavorit and Color3.new(1, 1, 1) or C.teks
+		kilau.Enabled = sudahFavorit
 	end
 	gambarBintang()
 
 	bintang.MouseEnter:Connect(function()
-		FX.tween(bintang, FX.CEPAT, { BackgroundColor3 = C.kartu })
+		FX.tween(skala, FX.CEPAT, { Scale = 1.2 })
 	end)
 	bintang.MouseLeave:Connect(function()
-		FX.tween(bintang, FX.CEPAT, { BackgroundColor3 = C.side })
+		FX.tween(skala, FX.CEPAT, { Scale = 1 })
 	end)
 	bintang.MouseButton1Click:Connect(function()
 		if not jenisFav then
@@ -8544,8 +8562,12 @@ local function minimizeWindow()
 		return
 	end
 	terlipat, MINI.sibuk = true, true
+	if UI.bunyiJendela then
+		UI.bunyiJendela(true)
+	end
 	posisiJendela = main.Position
-	miniLogo.Position = UDim2.new(
+	-- logo muncul di posisi terakhirnya; pertama kali di tengah jendela
+	miniLogo.Position = MINI.posisiLogo or UDim2.new(
 		posisiJendela.X.Scale,
 		posisiJendela.X.Offset + W / 2,
 		posisiJendela.Y.Scale,
@@ -8581,7 +8603,12 @@ local function restoreWindow()
 		return
 	end
 	terlipat, MINI.sibuk = false, true
+	if UI.bunyiJendela then
+		UI.bunyiJendela(false)
+	end
 	MINI.hentikanIkut()
+
+	MINI.posisiLogo = miniLogo.Position
 
 	-- Kembalikan jendela dengan titik tengah mengikuti posisi logo mini terakhir.
 	local p = miniLogo.Position
@@ -9699,6 +9726,9 @@ do
 			tombol.ZIndex = 100
 			tombol.Parent = bulat
 			tombol.Activated:Connect(function()
+				if UI.bunyi then
+					UI.bunyi()
+				end
 				local tujuan = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
 				local char = player.Character
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -12054,6 +12084,98 @@ do
 	gui.DescendantAdded:Connect(function(o)
 		task.defer(tembus, o)
 	end)
+end
+
+-- SUARA KLIK: bunyi "pop" pendek dibuat sendiri (WAV), hanya terdengar olehmu
+do
+	local nyala = true
+	local buka = getcustomasset or getsynasset
+	local function angka(n, byte)
+		local t = {}
+		for i = 1, byte do
+			t[i] = string.char(n % 256)
+			n = math.floor(n / 256)
+		end
+		return table.concat(t)
+	end
+
+	-- nada awal (Hz), perubahan nada, jumlah sampel, kecepatan redam
+	local function buatSuara(nama, nada, geser, jumlah, redam, volume)
+		local suara = Instance.new("Sound")
+		suara.Name = "DoyProject_" .. nama
+		suara.Volume = volume
+		suara.SoundId = "rbxasset://sounds/clickfast.wav" -- cadangan
+		suara.Parent = gui
+		if buka and writefile then
+			pcall(function()
+				local RATE, data, fase = 22050, {}, 0
+				for i = 0, jumlah - 1 do
+					local t = i / RATE
+					fase += 2 * math.pi * (nada + geser * t) / RATE
+					local amp = math.min(1, i / 40) * math.exp(-t * redam)
+					data[i + 1] = angka(math.floor(math.sin(fase) * amp * 26000) % 65536, 2)
+				end
+				local isi = table.concat(data)
+				local berkas = "doyproject_" .. nama .. ".wav"
+				writefile(berkas, "RIFF" .. angka(36 + #isi, 4) .. "WAVEfmt "
+					.. angka(16, 4) .. angka(1, 2) .. angka(1, 2) .. angka(RATE, 4) .. angka(RATE * 2, 4)
+					.. angka(2, 2) .. angka(16, 2) .. "data" .. angka(#isi, 4) .. isi)
+				suara.SoundId = buka(berkas)
+			end)
+		end
+		return suara
+	end
+
+	local suara = buatSuara("klik", 900, -5000, 1400, 75, 0.6) -- "pop" turun
+	local lewat = buatSuara("lewat", 1500, 9000, 800, 110, 0.3) -- "tik" naik, lebih pelan
+	-- tanpa suara buatan sendiri, cadangan dibedakan lewat tinggi nadanya
+	if lewat.SoundId == suara.SoundId then
+		lewat.PlaybackSpeed = 1.6
+	end
+
+	-- minimize: "wush" turun; maximize: "wush" naik
+	local tutup = buatSuara("minimize", 950, -1900, 4800, 14, 0.55)
+	local bukaLagi = buatSuara("maximize", 350, 2200, 4800, 14, 0.55)
+	if tutup.SoundId == bukaLagi.SoundId then
+		tutup.PlaybackSpeed, bukaLagi.PlaybackSpeed = 0.7, 1.3
+	end
+	function UI.bunyiJendela(mengecil)
+		if nyala then
+			game:GetService("SoundService"):PlayLocalSound(mengecil and tutup or bukaLagi)
+		end
+	end
+
+	function UI.bunyi()
+		if nyala and suara.Parent then
+			game:GetService("SoundService"):PlayLocalSound(suara)
+		end
+	end
+
+	local function pasang(o)
+		if o:IsA("GuiButton") and o ~= btnMin and o ~= miniLogo then
+			o.Activated:Connect(UI.bunyi)
+		end
+	end
+	for _, o in ipairs(gui:GetDescendants()) do
+		pasang(o)
+	end
+	gui.DescendantAdded:Connect(pasang)
+
+	-- bunyi berbeda saat kursor melewati tab menu di sidebar
+	for _, o in ipairs(daftarNav:GetChildren()) do
+		if o:IsA("GuiButton") then
+			o.MouseEnter:Connect(function()
+				if nyala and UserInputService.MouseEnabled then
+					game:GetService("SoundService"):PlayLocalSound(lewat)
+				end
+			end)
+		end
+	end
+
+	local sk = UI.seksi(HAL.setelan, "Suara")
+	UI.switch(sk, "Bunyi tombol dan tab menu", true, function(v)
+		nyala = v
+	end, C.hijau)
 end
 
 -- Cleanup total (tombol X atau eksekusi ulang)
