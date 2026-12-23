@@ -9567,6 +9567,12 @@ end
 do
 	local KODE = 0.0137
 	local NAMA_GUI = "DoyProjectLogo"
+	local logoDari = {} -- [Player] = BillboardGui
+	-- BillboardGui hanya bisa dipencet jika berada di wadah GUI, bukan di karakter
+	local wadah = gui.Parent
+	if not wadah or wadah:IsA("LayerCollector") then
+		wadah = player:WaitForChild("PlayerGui")
+	end
 	local jalan = true
 	local sinyal, pemilikSinyal = nil, nil
 	local sembunyi = false -- hanya tampilan di layar sendiri; penanda tetap dikirim
@@ -9619,7 +9625,9 @@ do
 		bb.Name = NAMA_GUI
 		bb.Size = UDim2.fromOffset(80, 80) -- ada ruang untuk gerak logo
 		bb.AlwaysOnTop = true
-		bb.MaxDistance = 120
+		bb.MaxDistance = math.huge -- terlihat dari jarak berapa pun
+		bb.Active = true
+		bb.ResetOnSpawn = false
 
 		local bulat = Instance.new("Frame")
 		bulat.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -9681,20 +9689,46 @@ do
 		end
 		bb.StudsOffsetWorldSpace = Vector3.new(0, 4.7 * math.max(1, root.Size.Y / 2), 0)
 		bb.Adornee = root
-		bb.Parent = head
+
+		-- pencet logo pengguna lain untuk teleport ke dekatnya
+		if p ~= player then
+			local tombol = Instance.new("TextButton")
+			tombol.Size = UDim2.fromScale(1, 1)
+			tombol.BackgroundTransparency = 1
+			tombol.Text = ""
+			tombol.ZIndex = 100
+			tombol.Parent = bulat
+			tombol.Activated:Connect(function()
+				local tujuan = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+				local char = player.Character
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				if tujuan and hum and hum.Health > 0 then
+					hum.Sit = false
+					char:PivotTo(tujuan.CFrame * CFrame.new(0, 0, 3)) -- di belakangnya
+				end
+			end)
+		end
+
+		bb.Parent = wadah
+		logoDari[p] = bb
 	end
 
 	local function perbarui(hapusSemua)
+		-- buang logo pemain yang sudah keluar atau karakternya berganti
+		for p, logo in pairs(logoDari) do
+			local root = p.Parent and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+			if hapusSemua or sembunyi or not root or logo.Adornee ~= root or not pengguna(p) then
+				logo:Destroy()
+				logoDari[p] = nil
+			end
+		end
+		if hapusSemua or sembunyi then
+			return
+		end
 		for _, p in ipairs(Players:GetPlayers()) do
 			local head = p.Character and p.Character:FindFirstChild("Head")
-			if head then
-				local logo = head:FindFirstChild(NAMA_GUI)
-				local tampil = not hapusSemua and not sembunyi and pengguna(p)
-				if tampil and not logo then
-					buatLogo(p, head)
-				elseif not tampil and logo then
-					logo:Destroy()
-				end
+			if head and not logoDari[p] and pengguna(p) then
+				buatLogo(p, head)
 			end
 		end
 	end
