@@ -9612,45 +9612,66 @@ do
 
 	local function buatLogo(p, head)
 		local owner = string.lower(p.Name) == string.lower(WL.OWNER)
-		local warna = owner and Color3.fromRGB(255, 190, 40) or C.aksen
+		-- Mirip logo minimize: pengguna bercincin biru, owner bercincin emas
+		local ukuran = owner and 64 or 52
 
 		local bb = Instance.new("BillboardGui")
 		bb.Name = NAMA_GUI
-		bb.Size = UDim2.fromOffset(90, 56)
+		bb.Size = UDim2.fromOffset(80, 80) -- ada ruang untuk gerak logo
 		bb.AlwaysOnTop = true
 		bb.MaxDistance = 120
 
-		local bulat = Instance.new("TextLabel")
-		bulat.Size = UDim2.fromOffset(36, 36)
-		bulat.Position = UDim2.new(0.5, -18, 0, 0)
-		bulat.BackgroundColor3 = warna
-		bulat.Text = "D"
-		bulat.TextColor3 = Color3.new(1, 1, 1)
-		bulat.Font = Enum.Font.GothamBlack
-		bulat.TextSize = 22
+		local bulat = Instance.new("Frame")
+		bulat.AnchorPoint = Vector2.new(0.5, 0.5)
+		bulat.Position = UDim2.fromScale(0.5, 0.5)
+		bulat.Size = UDim2.fromOffset(ukuran, ukuran)
+		bulat.BackgroundColor3 = Color3.new(1, 1, 1)
+		bulat.BackgroundTransparency = 0.3
 		bulat.Parent = bb
 		Instance.new("UICorner", bulat).CornerRadius = UDim.new(1, 0)
+
+		local latar = Instance.new("UIGradient")
+		latar.Color = owner
+			and ColorSequence.new(Color3.fromRGB(110, 75, 10), Color3.fromRGB(30, 18, 0))
+			or ColorSequence.new(Color3.fromRGB(20, 75, 100), Color3.fromRGB(6, 16, 32))
+		latar.Rotation = 90
+		latar.Parent = bulat
+
 		local garis = Instance.new("UIStroke")
 		garis.Color = Color3.new(1, 1, 1)
-		garis.Thickness = 2
+		garis.Thickness = owner and 3 or 2
 		garis.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		garis.Parent = bulat
-		if UI.pasangLogo(bulat, 1.35) then
-			bulat.BackgroundTransparency = 1
-			bulat.TextTransparency = 1
-			garis.Enabled = false
-		end
 
-		local nama = Instance.new("TextLabel")
-		nama.Size = UDim2.new(1, 0, 0, 16)
-		nama.Position = UDim2.new(0, 0, 0, 39)
-		nama.BackgroundTransparency = 1
-		nama.Text = owner and "OWNER" or "DoyProject"
-		nama.TextColor3 = warna
-		nama.TextStrokeTransparency = 0.2
-		nama.Font = Enum.Font.GothamBold
-		nama.TextSize = 12
-		nama.Parent = bb
+		local terang = owner and Color3.fromRGB(255, 205, 70) or Color3.fromRGB(70, 210, 255)
+		local gelap = owner and Color3.fromRGB(150, 90, 0) or Color3.fromRGB(40, 80, 190)
+		local cincin = Instance.new("UIGradient")
+		cincin.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, terang),
+			ColorSequenceKeypoint.new(0.5, gelap),
+			ColorSequenceKeypoint.new(1, terang),
+		})
+		cincin.Parent = garis
+		TweenService:Create(
+			cincin,
+			TweenInfo.new(owner and 2 or 3.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1),
+			{ Rotation = 360 }
+		):Play()
+
+		if UI.pasangLogo(bulat, 1.02) then
+			if owner then
+				bulat.LogoChrome.ImageColor3 = Color3.fromRGB(255, 210, 100) -- chrome emas
+			end
+		else
+			local huruf = Instance.new("TextLabel")
+			huruf.Size = UDim2.fromScale(1, 1)
+			huruf.BackgroundTransparency = 1
+			huruf.Text = "D"
+			huruf.TextColor3 = terang
+			huruf.Font = Enum.Font.GothamBlack
+			huruf.TextSize = owner and 36 or 28
+			huruf.Parent = bulat
+		end
 
 		-- Ditempel ke badan (bukan kepala) agar tidak ikut bergoyang saat animasi
 		local root = head.Parent:FindFirstChild("HumanoidRootPart")
@@ -9658,7 +9679,7 @@ do
 			bb:Destroy()
 			return
 		end
-		bb.StudsOffsetWorldSpace = Vector3.new(0, 4.3 * math.max(1, root.Size.Y / 2), 0)
+		bb.StudsOffsetWorldSpace = Vector3.new(0, 4.7 * math.max(1, root.Size.Y / 2), 0)
 		bb.Adornee = root
 		bb.Parent = head
 	end
