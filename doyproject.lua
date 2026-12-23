@@ -2912,7 +2912,7 @@ do
 	huruf.ZIndex = 52
 	huruf.Parent = miniLogo
 	-- logo mini sedikit lebih besar, dengan latar bulat agak tembus pandang
-	miniLogo.Size = UDim2.fromOffset(58, 58)
+	miniLogo.Size = UDim2.fromOffset(46, 46)
 	miniLogo.BackgroundTransparency = 0.3
 	miniStroke.Transparency = 0.35
 	if UI.pasangLogo(miniLogo, 1.02, 53) then
@@ -2944,6 +2944,12 @@ local function getSafeScreenBounds()
 		top = insetTopLeft.Y + 8
 		right = viewport.X - insetBottomRight.X - 8
 		bottom = viewport.Y - insetBottomRight.Y - 8
+		if not gui.IgnoreGuiInset then
+			-- posisi GUI sudah dihitung dari bawah topbar, jangan dipotong dua kali
+			left, top = 8, 8
+			right -= insetTopLeft.X
+			bottom -= insetTopLeft.Y
+		end
 	end
 
 	return left, top, right, bottom
@@ -8610,10 +8616,7 @@ local function restoreWindow()
 
 	MINI.posisiLogo = miniLogo.Position
 
-	-- Kembalikan jendela dengan titik tengah mengikuti posisi logo mini terakhir.
-	local p = miniLogo.Position
-	posisiJendela = UDim2.new(p.X.Scale, p.X.Offset - W / 2, p.Y.Scale, p.Y.Offset - H / 2)
-
+	-- Jendela dibuka lagi di posisi terakhirnya.
 	MINI.skalaLogo(0.2, 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	task.delay(0.16, function()
 		if not terlipat then
@@ -12176,6 +12179,42 @@ do
 	UI.switch(sk, "Bunyi tombol dan tab menu", true, function(v)
 		nyala = v
 	end, C.hijau)
+end
+
+-- GESER JENDELA: tahan bagian judul (header) lalu tarik
+do
+	header.Active = true
+	local tarik, awal, posisiAwal = nil, nil, nil
+
+	header.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			tarik, awal, posisiAwal = input, input.Position, main.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if not tarik or terlipat or MINI.sibuk or not gui.Parent then
+			return
+		end
+		local tikus = tarik.UserInputType == Enum.UserInputType.MouseButton1
+			and input.UserInputType == Enum.UserInputType.MouseMovement
+		if tikus or input == tarik then
+			local d = input.Position - awal
+			main.Position = UDim2.new(
+				posisiAwal.X.Scale, posisiAwal.X.Offset + d.X,
+				posisiAwal.Y.Scale, posisiAwal.Y.Offset + d.Y
+			)
+			clampMainToScreen() -- tidak bisa keluar dari layar
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if tarik and (input == tarik or input.UserInputType == tarik.UserInputType) then
+			tarik = nil
+			posisiJendela = main.Position
+		end
+	end)
 end
 
 -- Cleanup total (tombol X atau eksekusi ulang)
