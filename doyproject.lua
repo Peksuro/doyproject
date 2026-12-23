@@ -12903,11 +12903,14 @@ end)()
 	local function sembunyikan(p)
 		local char = p.Character
 		if not char then return end
-		local data = disimpan[p]
-		if not data then
-			data = setmetatable({}, { __mode = "k" })
-			disimpan[p] = data
+		-- Jangan pakai tabel lemah: di Roblox entri berkunci Instance bisa hilang
+		-- sendiri, sehingga nilai asli tidak bisa dikembalikan.
+		local simpanan = disimpan[p]
+		if not simpanan or simpanan.char ~= char then
+			simpanan = { char = char, data = {} } -- karakter baru (respawn)
+			disimpan[p] = simpanan
 		end
+		local data = simpanan.data
 		for _, o in ipairs(char:GetDescendants()) do
 			if o:IsA("BasePart") or o:IsA("Decal") then
 				ubah(data, o, "Transparency", 1)
@@ -12923,7 +12926,7 @@ end)()
 	end
 
 	local function tampilkan(p)
-		for obj, d in pairs(disimpan[p] or {}) do
+		for obj, d in pairs(disimpan[p] and disimpan[p].data or {}) do
 			pcall(function()
 				obj[d[1]] = d[2]
 			end)
