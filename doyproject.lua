@@ -6767,8 +6767,112 @@ end -- =========================================================================
 			return x1, x2, z1, z2, atas + 100
 		end
 
+		-- ===== ENTITY AWAN UNGU: roh awan dan kelinci ungu =====
+		-- Bagian disusun relatif terhadap satu titik, lalu digerakkan bersama
+		local function makhlukKecil(nama, daftar, gerak)
+			local m = Instance.new("Model")
+			m.Name = nama
+			local bagian = {}
+			for _, d in ipairs(daftar) do
+				local p = P(m, d[1], CFrame.new(), d[3], d[4], { Shape = d[5] or Enum.PartType.Block, CastShadow = false })
+				if d[6] then
+					-- bentuk lonjong
+					local mesh = Instance.new("SpecialMesh")
+					mesh.MeshType = Enum.MeshType.Sphere
+					mesh.Parent = p
+				end
+				table.insert(bagian, { p = p, cf = CFrame.new(d[2]) })
+			end
+			local function taruh(base)
+				for _, b in ipairs(bagian) do
+					b.p.CFrame = base * b.cf
+				end
+			end
+			taruh(gerak(0))
+			m.Parent = folderDunia
+			tambahAnim("dunia", function(dt, t)
+				if not m.Parent then
+					return false
+				end
+				-- hanya bergerak jika dekat kamera agar tidak lag
+				local base = gerak(t)
+				if (base.Position - workspace.CurrentCamera.CFrame.Position).Magnitude < 220 then
+					taruh(base)
+				end
+			end)
+		end
+
+		local function rohAwan(pos)
+			local V = Vector3.new
+			local awan, gelap = rgb(214, 190, 255), rgb(60, 35, 100)
+			local bola = Enum.PartType.Ball
+			local fase, tinggi = rand(0, 6.28), rand(3.5, 6)
+			makhlukKecil("RohAwan", {
+				{ V(2.6, 2.6, 2.6), V(0, 0, 0), awan, MAT.SmoothPlastic, bola },
+				{ V(1.8, 1.8, 1.8), V(-1.3, -0.3, 0), awan, MAT.SmoothPlastic, bola },
+				{ V(1.8, 1.8, 1.8), V(1.3, -0.3, 0), awan, MAT.SmoothPlastic, bola },
+				{ V(0.3, 0.45, 0.2), V(-0.45, 0.15, -1.25), gelap, MAT.SmoothPlastic, nil, true },
+				{ V(0.3, 0.45, 0.2), V(0.45, 0.15, -1.25), gelap, MAT.SmoothPlastic, nil, true },
+				{ V(0.5, 0.5, 0.5), V(0, -2, 0), rgb(185, 120, 255), MAT.Neon, bola },
+			}, function(t)
+				local a = t * 0.35 + fase
+				return CFrame.new(pos + V(math.cos(a) * 4, tinggi + math.sin(t * 1.6 + fase) * 0.6, math.sin(a) * 4))
+					* CFrame.Angles(0, -a + math.pi, 0)
+			end)
+		end
+
+		local function kelinciUngu(pos)
+			local V = Vector3.new
+			local bulu, muda, gelap = rgb(168, 130, 225), rgb(235, 220, 255), rgb(40, 20, 70)
+			local bola = Enum.PartType.Ball
+			local fase, radius = rand(0, 6.28), rand(2, 4)
+			makhlukKecil("KelinciUngu", {
+				{ V(1.4, 1.3, 1.9), V(0, 0.75, 0.2), bulu, MAT.SmoothPlastic, nil, true },
+				{ V(1.1, 1.1, 1.1), V(0, 1.55, -0.75), bulu, MAT.SmoothPlastic, bola },
+				{ V(0.28, 1.2, 0.2), V(-0.25, 2.6, -0.65), muda, MAT.SmoothPlastic, nil, true },
+				{ V(0.28, 1.2, 0.2), V(0.25, 2.6, -0.65), muda, MAT.SmoothPlastic, nil, true },
+				{ V(0.18, 0.18, 0.18), V(-0.25, 1.7, -1.27), gelap, MAT.SmoothPlastic, bola },
+				{ V(0.18, 0.18, 0.18), V(0.25, 1.7, -1.27), gelap, MAT.SmoothPlastic, bola },
+				{ V(0.6, 0.6, 0.6), V(0, 0.9, 1.25), muda, MAT.SmoothPlastic, bola },
+			}, function(t)
+				local a = t * 0.5 + fase
+				local lompat = math.abs(math.sin(t * 4 + fase)) * 0.9
+				return CFrame.new(pos + V(math.cos(a) * radius, lompat, math.sin(a) * radius))
+					* CFrame.Angles(0, -a + math.pi, 0)
+			end)
+		end
+
 		local function isiSel(kunci, q)
-			if kunci == "fantasi" then
+			if kunci == "awanungu" then
+				local titikRoh = titikAcak(5, 60)
+				if titikRoh then
+					rohAwan(titikRoh)
+				end
+				for _ = 1, math.ceil(2 * q) do
+					local titikKelinci = titikAcak(5, 60)
+					if titikKelinci then
+						kelinciUngu(titikKelinci)
+					end
+				end
+				for _ = 1, math.ceil(2 * q) do
+					pohonFantasi()
+					kristal()
+					jamur()
+				end
+				if math.random() < 0.25 * q then
+					kunangKunang(6)
+				end
+				local p = titikAcak(8, 60)
+				if p and math.random() < 0.12 then
+					manusiaSalju(p)
+				end
+				if math.random() < 0.04 then
+					portal()
+				end
+				if math.random() < 0.1 then
+					pulau(anchor + Vector3.new(0, rand(70, 130), 0), rand(0.7, 1.3))
+				end
+			elseif kunci == "fantasi" then
 				for _ = 1, 2 do
 					kristal()
 					jamur()
@@ -6831,7 +6935,7 @@ end -- =========================================================================
 			if kunci == "aurora" then
 				aurora()
 			end
-			if kunci == "fantasi" then
+			if kunci == "fantasi" or kunci == "awanungu" then
 				for i = 1, 3 do
 					naga(tengah + Vector3.new(math.cos(i * 2.1) * lebar / 4, i * 15, math.sin(i * 2.1) * lebar / 4))
 				end
@@ -6861,7 +6965,7 @@ end -- =========================================================================
 						end
 					end
 				end
-				if t < jeda or #antre == 0 or jumlah > 7000 * q then
+				if t < jeda or #antre == 0 or jumlah > (kunci == "awanungu" and 9000 or 7000) * q then
 					return
 				end
 				jeda = t + 0.1
@@ -8133,6 +8237,7 @@ end -- =========================================================================
 		PRESET.awanungu = {
 			nama = "Awan Ungu",
 			cuaca = "salju", -- salju turun otomatis
+			dunia = "awanungu", -- entity tersebar di seluruh map
 			light = {
 				ClockTime = 14,
 				Brightness = 2.1,
