@@ -65,6 +65,20 @@ do
 	latar.BorderSizePixel = 0
 	latar.Parent = layar
 
+	-- outline beranimasi: cahaya emas berputar
+	local garis = Instance.new("UIStroke")
+	garis.Thickness = 3
+	garis.Color = Color3.new(1, 1, 1)
+	garis.Parent = latar
+	local gradasi = Instance.new("UIGradient")
+	gradasi.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(60, 52, 40)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 232, 170)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(60, 52, 40)),
+	})
+	gradasi.Parent = garis
+	TS:Create(gradasi, TweenInfo.new(1.5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), { Rotation = 360 }):Play()
+
 	local function teks(isi, ukuran, warna, font, y)
 		local t = Instance.new("TextLabel")
 		t.BackgroundTransparency = 1
@@ -140,6 +154,7 @@ do
 			sesudah()
 		end
 		TS:Create(latar, TweenInfo.new(0.5), { GroupTransparency = 1 }):Play()
+		TS:Create(garis, TweenInfo.new(0.5), { Transparency = 1 }):Play()
 		task.wait(0.6)
 		lagu:Destroy()
 		layar:Destroy()
@@ -2705,6 +2720,8 @@ local NAV = {
 	{ key = "peta", teks = "⌖   Peta" },
 	{ key = "hide", teks = "◌   Hide Avatar" },
 	{ key = "pengguna", teks = "☺   Pengguna SC" },
+	{ key = "cek", teks = "⌕   Check Data" },
+	{ key = "larp", teks = "♦   Larping" },
 	{ key = "alat", teks = "🌐   Server" },
 }
 if WL.owner then
@@ -9679,6 +9696,173 @@ if WL.owner then
 end
 
 ----------------------------------------------------------------
+-- HALAMAN: CHECK DATA
+----------------------------------------------------------------
+HAL.cek = halamanGulir()
+do
+	local hal = HAL.cek
+	local nomor = 0 -- hasil pencarian lama diabaikan
+
+	local form = UI.seksi(hal, "Cari pemain")
+	local box = UI.barisInput(form, "Username", "", "nama akun")
+	box.Size = UDim2.new(0.5, 0, 0, 30)
+	box.Position = UDim2.new(0.5, 0, 0.5, -15)
+	local tbCek = UI.tombol(form, "Cek data", C.aksen, 120, 32)
+	UI.tambah(form, tbCek)
+	local pilih = UI.tombol(form, "Pilih pemain di server ▸", C.input, 200, 32)
+	UI.tambah(form, pilih)
+	local status = UI.catatan(form, "Ketik username, atau pilih pemain di server.")
+
+	local data = UI.seksi(hal, "Data pemain")
+	local foto = Instance.new("ImageLabel")
+	foto.Size = UDim2.fromOffset(100, 100)
+	foto.BackgroundColor3 = C.input
+	foto.BorderSizePixel = 0
+	Instance.new("UICorner", foto).CornerRadius = UDim.new(0, 10)
+	UI.tambah(data, foto)
+	local rincian = UI.catatan(data, "-")
+
+	local simpan = UI.seksi(hal, "Avatar tersimpan")
+	local ket = UI.catatan(simpan, "-")
+	local kisi = Instance.new("Frame")
+	kisi.Size = UDim2.new(1, 0, 0, 0)
+	kisi.AutomaticSize = Enum.AutomaticSize.Y
+	kisi.BackgroundTransparency = 1
+	local tata = Instance.new("UIGridLayout")
+	tata.CellSize = UDim2.fromOffset(90, 112)
+	tata.CellPadding = UDim2.fromOffset(6, 6)
+	tata.Parent = kisi
+	UI.tambah(simpan, kisi)
+
+	local function ambilJson(domain, path)
+		for _, akhiran in ipairs({ ".roblox.com", ".roproxy.com" }) do
+			local body = httpGet("https://" .. domain .. akhiran .. path)
+			if body then
+				local ok, hasil = pcall(function()
+					return HttpService:JSONDecode(body)
+				end)
+				if ok and type(hasil) == "table" then
+					return hasil
+				end
+			end
+		end
+		return nil
+	end
+
+	local function kosongkan()
+		for _, c in ipairs(kisi:GetChildren()) do
+			if c:IsA("Frame") then
+				c:Destroy()
+			end
+		end
+	end
+
+	local function cek(nama)
+		nomor += 1
+		local ini = nomor
+		kosongkan()
+		foto.Image = ""
+		rincian.Text = "-"
+		ket.Text = "-"
+		status.Text = "Memeriksa..."
+
+		local ok, id = pcall(function()
+			return Players:GetUserIdFromNameAsync(nama)
+		end)
+		if ini ~= nomor then
+			return
+		end
+		if not ok then
+			status.Text = "Username tidak ditemukan."
+			return
+		end
+
+		foto.Image = "rbxthumb://type=Avatar&id=" .. id .. "&w=150&h=150"
+		local profil = ambilJson("users", "/v1/users/" .. id) or {}
+		if ini ~= nomor then
+			return
+		end
+
+		local baris = {
+			"Display: " .. tostring(profil.displayName or "-"),
+			"Username: @" .. tostring(profil.name or nama),
+			"User ID: " .. id,
+			"Akun dibuat: " .. (profil.created and string.sub(profil.created, 1, 10) or "-"),
+		}
+		local p = Players:GetPlayerByUserId(id)
+		if p then
+			table.insert(baris, "Umur akun: " .. p.AccountAge .. " hari")
+			table.insert(baris, "Premium: " .. (p.MembershipType == Enum.MembershipType.Premium and "Ya" or "Tidak"))
+			table.insert(baris, "Tim: " .. (p.Team and p.Team.Name or "-"))
+		else
+			table.insert(baris, "Tidak ada di server ini")
+		end
+		rincian.Text = table.concat(baris, "\n")
+		status.Text = "Selesai."
+
+		ket.Text = "Memeriksa inventory..."
+		local izin = ambilJson("inventory", "/v1/users/" .. id .. "/can-view-inventory")
+		if ini ~= nomor then
+			return
+		end
+		if not izin or izin.canView == nil then
+			ket.Text = "Status inventory tidak bisa dipastikan, avatar tidak ditampilkan."
+			return
+		end
+		if not izin.canView then
+			ket.Text = "Inventory pemain ini disembunyikan."
+			return
+		end
+
+		local hasil = ambilJson("avatar", "/v2/avatar/users/" .. id .. "/outfits?page=1&itemsPerPage=50&isEditable=true")
+		if ini ~= nomor then
+			return
+		end
+		if not hasil or not hasil.data then
+			ket.Text = "Gagal memuat avatar tersimpan."
+			return
+		end
+		ket.Text = #hasil.data == 0 and "Tidak ada avatar tersimpan."
+			or ("Menampilkan " .. #hasil.data .. " avatar.")
+		for _, o in ipairs(hasil.data) do
+			local kartu = Instance.new("Frame")
+			kartu.BackgroundColor3 = C.kartuItem
+			kartu.BorderSizePixel = 0
+			Instance.new("UICorner", kartu).CornerRadius = UDim.new(0, 10)
+			local img = Instance.new("ImageLabel")
+			img.Size = UDim2.new(1, -8, 0, 82)
+			img.Position = UDim2.fromOffset(4, 4)
+			img.BackgroundTransparency = 1
+			img.Image = "rbxthumb://type=Outfit&id=" .. o.id .. "&w=150&h=150"
+			img.Parent = kartu
+			local lbl = UI.label(kartu, tostring(o.name), 11, C.teks)
+			lbl.Position = UDim2.fromOffset(4, 90)
+			lbl.Size = UDim2.new(1, -8, 0, 18)
+			lbl.TextTruncate = Enum.TextTruncate.AtEnd
+			kartu.Parent = kisi
+		end
+	end
+
+	tbCek.MouseButton1Click:Connect(function()
+		local nama = (string.gsub(box.Text, "[%s@]", ""))
+		if nama == "" then
+			status.Text = "Isi username dulu."
+			return
+		end
+		task.spawn(cek, nama)
+	end)
+
+	-- tiap klik pindah ke pemain berikutnya di server
+	local urutan = 0
+	pilih.MouseButton1Click:Connect(function()
+		local daftar = Players:GetPlayers()
+		urutan = urutan % #daftar + 1
+		box.Text = daftar[urutan].Name
+		task.spawn(cek, box.Text)
+	end)
+end
+
+----------------------------------------------------------------
 -- NAVIGASI & JENDELA
 ----------------------------------------------------------------
 local PAGE = {
@@ -9693,6 +9877,8 @@ local PAGE = {
 	animasi = "animasi",
 }
 local JUDUL = {
+	larp = "Kosmetik item limited",
+	cek = "Cek data pemain dan avatar tersimpan",
 	beranda = "Cari menu, info game, dan server",
 	grafik = "Atur cuaca, suasana, pencahayaan, dan performa",
 	autosapa = "Atur radius, cooldown, pesan, dan waypoint",
@@ -11533,7 +11719,7 @@ end
 
 	local KELAS = { "Accessory", "Shirt", "Pants", "ShirtGraphic", "BodyColors", "CharacterMesh" }
 	local function bagianAvatar(o)
-		return table.find(KELAS, o.ClassName) ~= nil
+		return table.find(KELAS, o.ClassName) ~= nil and not o:GetAttribute("DoyLarp")
 	end
 
 	local BADAN = {
@@ -11870,6 +12056,7 @@ end
 			return false
 		end
 		local d = { char = char, id = id, baru = {}, lama = {}, badan = {} }
+		keadaan[p] = d
 		for _, o in ipairs(char:GetChildren()) do
 			if bagianAvatar(o) then
 				table.insert(d.lama, o)
@@ -11902,8 +12089,32 @@ end
 				wajah.Transparency = 1 -- wajah lama jangan menutupi kepala baru
 			end
 		end
-		keadaan[p] = d
 		return true
+	end
+
+	local muncul = setmetatable({}, { __mode = "k" }) -- [char] = waktu pertama terlihat
+	local gagal = setmetatable({}, { __mode = "k" }) -- [char] = { id, kali }
+
+	-- tunggu avatar asli selesai dimuat agar tidak menumpuk dengan hasil copy
+	local function siap(p, char)
+		muncul[char] = muncul[char] or os.clock()
+		local ok, sudah = pcall(function()
+			return p:HasAppearanceLoaded()
+		end)
+		return (ok and sudah) or os.clock() - muncul[char] > 5
+	end
+
+	-- item asli yang datang terlambat ikut disimpan
+	local function rapikan(d)
+		if not d.baru then
+			return
+		end
+		for _, o in ipairs(d.char:GetChildren()) do
+			if bagianAvatar(o) and not table.find(d.baru, o) then
+				table.insert(d.lama, o)
+				o.Parent = nil
+			end
+		end
 	end
 
 	local function perbarui()
@@ -11925,8 +12136,19 @@ end
 				lepas(p)
 				d = nil
 			end
-			if mau and not d and char and char:FindFirstChild("Head") then
-				local ok = pasang(p, char, mau)
+			if d then
+				rapikan(d)
+			end
+			local g = char and gagal[char]
+			local menyerah = g and g.id == mau and g.kali >= 3
+			if mau and not d and not menyerah and char and char:FindFirstChild("Head") and siap(p, char) then
+				local jalanOk, ok = pcall(pasang, p, char, mau)
+				ok = jalanOk and ok
+				if not ok then
+					lepas(p) -- kembalikan yang sudah terlanjur diubah
+					local kali = (g and g.id == mau) and g.kali + 1 or 1
+					gagal[char] = { id = mau, kali = kali }
+				end
 				if p == player and status then
 					status.Text = ok and "Avatar terpasang." or "Gagal memuat avatar."
 				end
@@ -11954,11 +12176,12 @@ end
 
 	local function tiru(id)
 		myId = id
+		table.clear(gagal)
 		status.Text = id and "Memuat avatar..." or "Kembali ke avatar asli."
 	end
 
 	tCopy.MouseButton1Click:Connect(function()
-		local nama = kotak.Text:match("^%s*(.-)%s*$")
+		local nama = (string.gsub(kotak.Text, "[%s@]", ""))
 		if nama == "" then
 			status.Text = "Isi username dulu."
 			return
@@ -12012,6 +12235,227 @@ end
 		matikanSinyal()
 		for p in pairs(keadaan) do
 			pcall(lepas, p)
+		end
+	end
+end)()
+
+----------------------------------------------------------------
+-- LARPING: kosmetik item limited (hanya tampilan, bukan kepemilikan)
+-- Pilihan dikirim ke sesama pengguna lewat kecepatan 2 animasi:
+-- isi (4..5) dan pengecek (8..9).
+----------------------------------------------------------------
+HAL.larp = halamanGulir()
+;(function()
+	local ITEM = {
+		{ nama = "Dominus Empyreus", id = 21070012 },
+		{ nama = "Dominus Frigidus", id = 48545806 },
+		{ nama = "Dominus Infernus", id = 31101391 },
+		{ nama = "Valkyrie Helm", id = 1365767 },
+		{ nama = "Sparkle Time Fedora", id = 1285307 },
+		{ nama = "Clockwork's Shades", id = 11748356 },
+		{ nama = "Domino Crown", id = 1031429 },
+	}
+	local pilihan, jalan = 0, true -- pilihan = bitmask item yang dipakai
+	local sinyal, sinyalUntuk, sinyalIsi = {}, nil, nil
+	local terpasang, cache, tombol = {}, {}, {}
+	local status
+
+	local function animatorDari(p)
+		local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+		return hum and hum:FindFirstChildOfClass("Animator"), hum
+	end
+
+	local function matikanSinyal()
+		for _, t in ipairs(sinyal) do
+			pcall(function()
+				t:Stop(0)
+			end)
+		end
+		table.clear(sinyal)
+		sinyalUntuk, sinyalIsi = nil, nil
+	end
+
+	local function kirim()
+		local animator, hum = animatorDari(player)
+		if pilihan == 0 or not animator then
+			matikanSinyal()
+			return
+		end
+		if sinyalUntuk == animator and sinyalIsi == pilihan and sinyal[1] and sinyal[1].IsPlaying then
+			return
+		end
+		matikanSinyal()
+		local daftar = hum.RigType == Enum.HumanoidRigType.R15 and { "507770677", "507770239" }
+			or { "129423030", "128777973" }
+		local laju = { 4 + pilihan * 1e-3, 8 + ((pilihan * 7) % 1000) * 1e-3 }
+		for i = 1, 2 do
+			local a = Instance.new("Animation")
+			a.AnimationId = "rbxassetid://" .. daftar[i]
+			local t = animator:LoadAnimation(a)
+			t.Priority = Enum.AnimationPriority.Core
+			t.Looped = true
+			t:Play(0, 0.001, laju[i])
+			sinyal[i] = t
+		end
+		sinyalUntuk, sinyalIsi = animator, pilihan
+	end
+
+	local function baca(p)
+		local animator = animatorDari(p)
+		if not animator then
+			return 0
+		end
+		local isi, cek
+		for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+			local function cocok(dasar)
+				local n = math.floor((t.Speed - dasar) * 1000 + 0.5)
+				if n >= 0 and n <= 999 and math.abs(t.Speed - (dasar + n * 1e-3)) < 3e-6 then
+					return n
+				end
+			end
+			isi = cocok(4) or isi
+			cek = cocok(8) or cek
+		end
+		if isi and isi < 2 ^ #ITEM and cek == (isi * 7) % 1000 then
+			return isi
+		end
+		return 0
+	end
+
+	local function ambil(id)
+		if cache[id] == nil then
+			local ok, hasil = pcall(function()
+				return game:GetObjects("rbxassetid://" .. id)[1]
+			end)
+			if not ok or not hasil then
+				ok, hasil = pcall(function()
+					return InsertService:LoadLocalAsset("rbxassetid://" .. id)
+				end)
+			end
+			local acc = ok and hasil
+				and (hasil:IsA("Accessory") and hasil or hasil:FindFirstChildWhichIsA("Accessory", true))
+			cache[id] = acc or false -- gagal tidak dicoba terus-menerus
+		end
+		return cache[id]
+	end
+
+	local function pasang(char, asli)
+		local acc = asli:Clone()
+		local handle = acc:FindFirstChild("Handle")
+		local head = char:FindFirstChild("Head")
+		if not (handle and head) then
+			return nil
+		end
+		acc:SetAttribute("DoyLarp", true)
+		for _, o in ipairs(acc:GetDescendants()) do
+			if o:IsA("BaseScript") or o:IsA("Weld") then
+				o:Destroy()
+			end
+		end
+		local a0 = handle:FindFirstChildOfClass("Attachment")
+		local a1 = a0 and head:FindFirstChild(a0.Name)
+		handle.Anchored, handle.CanCollide, handle.CanTouch, handle.Massless = false, false, false, true
+		handle.CFrame = head.CFrame
+		local w = Instance.new("Weld")
+		w.Part0, w.Part1 = head, handle
+		w.C0 = a1 and a1.CFrame or CFrame.new(0, 0.5, 0)
+		w.C1 = a1 and a0.CFrame or acc.AttachmentPoint
+		w.Parent = handle
+		acc.Parent = char
+		return acc
+	end
+
+	local function lepas(p)
+		local d = terpasang[p]
+		terpasang[p] = nil
+		if d then
+			for _, acc in pairs(d.item) do
+				acc:Destroy()
+			end
+		end
+	end
+
+	local function perbarui()
+		for p in pairs(terpasang) do
+			if not p.Parent then
+				lepas(p)
+			end
+		end
+		for _, p in ipairs(Players:GetPlayers()) do
+			local char = p.Character
+			local mau = p == player and pilihan or baca(p)
+			local d = terpasang[p]
+			if d and d.char ~= char then
+				lepas(p)
+				d = nil
+			end
+			if char and char:FindFirstChild("Head") and (d or mau > 0) then
+				d = d or { char = char, item = {} }
+				terpasang[p] = d
+				for i, it in ipairs(ITEM) do
+					local perlu = math.floor(mau / 2 ^ (i - 1)) % 2 == 1
+					if perlu and (not d.item[i] or d.item[i].Parent ~= char) then
+						local asli = ambil(it.id)
+						d.item[i] = asli and jalan and pasang(char, asli) or nil
+						if p == player and status then
+							status.Text = d.item[i] and (it.nama .. " dipakai.") or (it.nama .. " gagal dimuat.")
+						end
+					elseif not perlu and d.item[i] then
+						d.item[i]:Destroy()
+						d.item[i] = nil
+					end
+				end
+			end
+		end
+	end
+
+	task.spawn(function()
+		while jalan do
+			pcall(kirim)
+			pcall(perbarui)
+			task.wait(1)
+		end
+	end)
+
+	local sk = UI.seksi(HAL.larp, "Item Limited")
+	status = UI.catatan(sk, "Hanya kosmetik. Terlihat olehmu dan sesama pengguna script.")
+
+	local function segarkanTombol()
+		for i, b in ipairs(tombol) do
+			local aktifItem = math.floor(pilihan / 2 ^ (i - 1)) % 2 == 1
+			b.Text = (aktifItem and "✓  " or "") .. ITEM[i].nama
+			b.BackgroundColor3 = aktifItem and C.aksen or C.input
+		end
+	end
+
+	for i, it in ipairs(ITEM) do
+		local b = UI.tombol(sk, it.nama, C.input, 0, 32)
+		b.Size = UDim2.new(1, 0, 0, 32)
+		UI.tambah(sk, b)
+		tombol[i] = b
+		b.MouseButton1Click:Connect(function()
+			local nilai = 2 ^ (i - 1)
+			local aktifItem = math.floor(pilihan / nilai) % 2 == 1
+			pilihan = aktifItem and pilihan - nilai or pilihan + nilai
+			cache[it.id] = cache[it.id] or nil -- coba muat ulang jika sebelumnya gagal
+			segarkanTombol()
+		end)
+	end
+
+	local tLepas = UI.tombol(sk, "Lepas semua", C.merah, 160, 32)
+	UI.tambah(sk, tLepas)
+	tLepas.MouseButton1Click:Connect(function()
+		pilihan = 0
+		segarkanTombol()
+		status.Text = "Semua item dilepas."
+	end)
+
+	function UI.bersihkanLarp()
+		jalan = false
+		pilihan = 0
+		matikanSinyal()
+		for p in pairs(terpasang) do
+			lepas(p)
 		end
 	end
 end)()
