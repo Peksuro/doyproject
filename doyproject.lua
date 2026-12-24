@@ -36,6 +36,117 @@ local Lighting = svc("Lighting")
 local player = Players.LocalPlayer
 
 ----------------------------------------------------------------
+-- LOADING SCREEN
+----------------------------------------------------------------
+do
+	-- ISI LAGU DI SINI: angka ID audio Roblox (mis. "123456789") atau link .mp3
+	local LAGU_LOADING = ""
+	local LAMA_MINIMAL = 5 -- detik
+
+	local TS = game:GetService("TweenService")
+	local layar = Instance.new("ScreenGui")
+	layar.Name = "DoyLoading"
+	layar.ResetOnSpawn = false
+	layar.IgnoreGuiInset = true
+	layar.DisplayOrder = 1000
+	if not pcall(function()
+		layar.Parent = gethui and gethui() or game:GetService("CoreGui")
+	end) then
+		layar.Parent = player:WaitForChild("PlayerGui")
+	end
+
+	local latar = Instance.new("CanvasGroup")
+	latar.Size = UDim2.fromScale(1, 1)
+	latar.BackgroundColor3 = Color3.fromRGB(12, 12, 15)
+	latar.BorderSizePixel = 0
+	latar.Parent = layar
+
+	local function teks(isi, ukuran, warna, font, y)
+		local t = Instance.new("TextLabel")
+		t.BackgroundTransparency = 1
+		t.AnchorPoint = Vector2.new(0.5, 0.5)
+		t.Position = UDim2.new(0.5, 0, 0.5, y)
+		t.Size = UDim2.new(1, -40, 0, ukuran + 10)
+		t.Text = isi
+		t.TextSize = ukuran
+		t.TextColor3 = warna
+		t.Font = font
+		t.Parent = latar
+		return t
+	end
+	teks("DoyProject", 38, Color3.fromRGB(218, 192, 142), Enum.Font.Merriweather, -40)
+	teks("ROBLOX TOOLKIT", 12, Color3.fromRGB(172, 168, 160), Enum.Font.BuilderSansBold, -6)
+	local info = teks("Memuat...", 14, Color3.fromRGB(244, 241, 234), Enum.Font.BuilderSans, 56)
+
+	local rel = Instance.new("Frame")
+	rel.AnchorPoint = Vector2.new(0.5, 0.5)
+	rel.Position = UDim2.new(0.5, 0, 0.5, 30)
+	rel.Size = UDim2.fromOffset(240, 8)
+	rel.BackgroundColor3 = Color3.fromRGB(45, 45, 54)
+	rel.BorderSizePixel = 0
+	rel.Parent = latar
+	Instance.new("UICorner", rel).CornerRadius = UDim.new(1, 0)
+	local isiBar = Instance.new("Frame")
+	isiBar.Size = UDim2.fromScale(0, 1)
+	isiBar.BackgroundColor3 = Color3.fromRGB(218, 192, 142)
+	isiBar.BorderSizePixel = 0
+	isiBar.Parent = rel
+	Instance.new("UICorner", isiBar).CornerRadius = UDim.new(1, 0)
+	TS:Create(isiBar, TweenInfo.new(LAMA_MINIMAL, Enum.EasingStyle.Sine), { Size = UDim2.fromScale(0.9, 1) }):Play()
+
+	local lagu = Instance.new("Sound")
+	lagu.Name = "DoyLaguLoading"
+	lagu.Volume = 0.5
+	lagu.Looped = true
+	lagu.Parent = game:GetService("SoundService")
+	if LAGU_LOADING ~= "" then
+		task.spawn(function()
+			local ok, err = pcall(function()
+				if LAGU_LOADING:match("^https?://") then
+					writefile("DoyProject_loading.mp3", game:HttpGet(LAGU_LOADING))
+					lagu.SoundId = getcustomasset("DoyProject_loading.mp3")
+				else
+					lagu.SoundId = "rbxassetid://" .. LAGU_LOADING
+				end
+				if lagu.Parent then
+					lagu:Play()
+				end
+			end)
+			if not ok then
+				warn("[DoyProject] lagu loading gagal dimuat: " .. tostring(err))
+			end
+		end)
+	end
+
+	local mulai, ditutup = os.clock(), false
+	local function tutup(sesudah)
+		if ditutup then
+			if sesudah then
+				sesudah()
+			end
+			return
+		end
+		task.wait(math.max(0, LAMA_MINIMAL - (os.clock() - mulai)))
+		ditutup = true
+		info.Text = "Selesai!"
+		TS:Create(isiBar, TweenInfo.new(0.3), { Size = UDim2.fromScale(1, 1) }):Play()
+		TS:Create(lagu, TweenInfo.new(0.9), { Volume = 0 }):Play()
+		task.wait(0.4)
+		if sesudah then
+			sesudah()
+		end
+		TS:Create(latar, TweenInfo.new(0.5), { GroupTransparency = 1 }):Play()
+		task.wait(0.6)
+		lagu:Destroy()
+		layar:Destroy()
+	end
+	_G.DoyTutupLoading = tutup
+
+	-- jaga-jaga: jika script berhenti di tengah jalan, layar tetap ditutup
+	task.delay(25, tutup)
+end
+
+----------------------------------------------------------------
 -- WHITELIST
 ----------------------------------------------------------------
 local WL = {
@@ -1660,31 +1771,31 @@ local SIDE_W = math.min(174, math.max(150, math.floor(W * 0.19)))
 local HEAD_H = 60
 local INNER_W = W - SIDE_W - 32
 
--- Tema baru: midnight navy dengan aksen indigo, violet, dan mint.
+-- Tema: graphite dengan aksen champagne.
 local C = {
-	bg = Color3.fromRGB(13, 17, 29),
-	side = Color3.fromRGB(10, 14, 25),
-	kartu = Color3.fromRGB(21, 28, 46),
-	kartuItem = Color3.fromRGB(33, 44, 72),
-	input = Color3.fromRGB(42, 55, 86),
-	garis = Color3.fromRGB(67, 82, 119),
-	aksen = Color3.fromRGB(99, 102, 241),
-	aksen2 = Color3.fromRGB(167, 139, 250),
-	teks = Color3.fromRGB(248, 249, 255),
-	redup = Color3.fromRGB(196, 206, 228),
-	hijau = Color3.fromRGB(22, 150, 102),
-	merah = Color3.fromRGB(214, 62, 88),
-	emas = Color3.fromRGB(234, 179, 8),
-	emasGelap = Color3.fromRGB(125, 87, 22),
+	bg = Color3.fromRGB(17, 17, 21),
+	side = Color3.fromRGB(12, 12, 15),
+	kartu = Color3.fromRGB(26, 26, 32),
+	kartuItem = Color3.fromRGB(37, 37, 45),
+	input = Color3.fromRGB(45, 45, 54),
+	garis = Color3.fromRGB(78, 74, 68),
+	aksen = Color3.fromRGB(150, 122, 72),
+	aksen2 = Color3.fromRGB(218, 192, 142),
+	teks = Color3.fromRGB(244, 241, 234),
+	redup = Color3.fromRGB(172, 168, 160),
+	hijau = Color3.fromRGB(48, 122, 96),
+	merah = Color3.fromRGB(162, 66, 76),
+	emas = Color3.fromRGB(232, 190, 92),
+	emasGelap = Color3.fromRGB(100, 78, 40),
 }
 
 ----------------------------------------------------------------
 -- EFEK & ANIMASI UI
 ----------------------------------------------------------------
 local FX = {}
-FX.CEPAT = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-FX.SEDANG = TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-FX.BACK = TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+FX.CEPAT = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+FX.SEDANG = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+FX.BACK = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 
 function FX.tween(obj, info, props)
 	local t = TweenService:Create(obj, info, props)
@@ -1692,18 +1803,36 @@ function FX.tween(obj, info, props)
 	return t
 end
 
--- Tombol: membesar sedikit saat disentuh, mengecil saat ditekan, garis tepi menyala
+-- Pita cahaya miring yang menyapu sebuah lapisan berulang kali
+function FX.kilap(lapisan, puncak, durasi, jeda)
+	local g = Instance.new("UIGradient")
+	g.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.4, 1),
+		NumberSequenceKeypoint.new(0.5, puncak),
+		NumberSequenceKeypoint.new(0.6, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	g.Rotation = 20
+	g.Offset = Vector2.new(-1, 0)
+	g.Parent = lapisan
+	TweenService:Create(
+		g,
+		TweenInfo.new(durasi, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, jeda),
+		{ Offset = Vector2.new(1, 0) }
+	):Play()
+end
+
+-- Tombol elegan: warna pekat lembut, gradasi halus, dan garis tepi tipis
 function FX.tombol(b)
 	b.AutoButtonColor = false
 	b.BorderSizePixel = 0
+	if b.Font == Enum.Font.BuilderSansBold then
+		b.Font = Enum.Font.BuilderSansMedium
+	end
 
-	-- Gradasi halus mengikuti warna masing-masing tombol.
-	local dasar = b.BackgroundColor3
 	local grad = Instance.new("UIGradient")
-	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(218, 218, 228)),
-	})
+	grad.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(198, 202, 220))
 	grad.Rotation = 90
 	grad.Parent = b
 
@@ -1711,25 +1840,82 @@ function FX.tombol(b)
 	skala.Parent = b
 
 	local garis = Instance.new("UIStroke")
-	garis.Color = dasar:Lerp(Color3.new(1, 1, 1), 0.34)
 	garis.Thickness = 1
-	garis.Transparency = 0.78
 	garis.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	garis.Parent = b
 
+	-- tepi atas lebih terang daripada bawah, seperti pantulan cahaya
+	local gradGaris = Instance.new("UIGradient")
+	gradGaris.Rotation = 90
+	gradGaris.Transparency = NumberSequence.new(0, 0.55)
+	gradGaris.Parent = garis
+
+	-- lapisan cahaya lembut saat tombol disentuh atau ditekan
+	local cahaya = Instance.new("Frame")
+	cahaya.Name = "Cahaya"
+	cahaya.Size = UDim2.fromScale(1, 1)
+	cahaya.BackgroundColor3 = Color3.fromRGB(255, 240, 210)
+	cahaya.BackgroundTransparency = 1
+	cahaya.BorderSizePixel = 0
+	cahaya.ZIndex = b.ZIndex
+	cahaya.Parent = b
+	Instance.new("UICorner", cahaya).CornerRadius = UDim.new(0, 10)
+
+	local function terang(nilai)
+		FX.tween(cahaya, FX.CEPAT, { BackgroundTransparency = nilai })
+	end
+
+	local disentuh = false
+
+	-- tombol yang redup (tidak terpilih) mendapat garis tepi yang redup juga
+	local function transparansiGaris()
+		local t = b.BackgroundTransparency
+		if t >= 0.99 then
+			return 1
+		end
+		return (disentuh and 0.1 or 0.45) + t * 0.45
+	end
+
+	local function perbaruiGaris()
+		FX.tween(garis, FX.CEPAT, { Transparency = transparansiGaris() })
+	end
+
+	-- warna bisa diganti kode lain kapan saja, jadi setiap perubahan diolah ulang
+	local hasil
+	local function warnai()
+		local c = b.BackgroundColor3
+		if hasil and math.abs(c.R - hasil.R) + math.abs(c.G - hasil.G) + math.abs(c.B - hasil.B) < 0.01 then
+			return
+		end
+		hasil = c:Lerp(Color3.fromRGB(20, 20, 24), 0.42)
+		garis.Color = c:Lerp(Color3.fromRGB(255, 238, 200), 0.35)
+		b.BackgroundColor3 = hasil
+	end
+	b:GetPropertyChangedSignal("BackgroundColor3"):Connect(warnai)
+	warnai()
+
+	b:GetPropertyChangedSignal("BackgroundTransparency"):Connect(perbaruiGaris)
+	garis.Transparency = transparansiGaris()
+
 	b.MouseEnter:Connect(function()
-		FX.tween(skala, FX.CEPAT, { Scale = 1.025 })
-		FX.tween(garis, FX.CEPAT, { Transparency = 0.28 })
+		disentuh = true
+		perbaruiGaris()
+		terang(0.93)
+		FX.tween(skala, FX.CEPAT, { Scale = 1.02 })
 	end)
 	b.MouseLeave:Connect(function()
+		disentuh = false
+		perbaruiGaris()
+		terang(1)
 		FX.tween(skala, FX.CEPAT, { Scale = 1 })
-		FX.tween(garis, FX.CEPAT, { Transparency = 0.78 })
 	end)
 	b.MouseButton1Down:Connect(function()
-		FX.tween(skala, TweenInfo.new(0.08), { Scale = 0.96 })
+		FX.tween(skala, TweenInfo.new(0.08), { Scale = 0.97 })
+		terang(0.86)
 	end)
 	b.MouseButton1Up:Connect(function()
-		FX.tween(skala, FX.CEPAT, { Scale = 1.025 })
+		FX.tween(skala, FX.CEPAT, { Scale = disentuh and 1.02 or 1 })
+		terang(disentuh and 0.93 or 1)
 	end)
 end
 
@@ -1753,7 +1939,7 @@ end
 -- Kartu hasil: muncul berurutan dengan efek memantul, membesar saat disentuh
 function FX.kartu(k, i)
 	local sk = Instance.new("UIScale")
-	sk.Scale = 0
+	sk.Scale = 0.9
 	sk.Parent = k
 
 	task.delay(math.min(i, 12) * 0.035, function()
@@ -1762,7 +1948,7 @@ function FX.kartu(k, i)
 		end
 	end)
 	k.MouseEnter:Connect(function()
-		FX.tween(sk, FX.CEPAT, { Scale = 1.05 })
+		FX.tween(sk, FX.CEPAT, { Scale = 1.03 })
 	end)
 	k.MouseLeave:Connect(function()
 		FX.tween(sk, FX.CEPAT, { Scale = 1 })
@@ -1792,7 +1978,7 @@ function UI.label(induk, teks, ukuran, warna, font)
 	l.BackgroundTransparency = 1
 	l.Text = teks
 	l.TextColor3 = warna or C.teks
-	l.Font = font or Enum.Font.GothamMedium
+	l.Font = font or Enum.Font.BuilderSansMedium
 	l.TextSize = ukuran or 13
 	l.TextXAlignment = Enum.TextXAlignment.Left
 	l.TextYAlignment = Enum.TextYAlignment.Center
@@ -1818,7 +2004,7 @@ function UI.tombol(induk, teks, warna, w, h)
 	b.BorderSizePixel = 0
 	b.Text = teks
 	b.TextColor3 = Color3.new(1, 1, 1)
-	b.Font = Enum.Font.GothamBold
+	b.Font = Enum.Font.BuilderSansBold
 	b.TextSize = 14
 	b.TextTruncate = Enum.TextTruncate.AtEnd
 	b.Parent = induk
@@ -1835,7 +2021,7 @@ function UI.input(induk, teks, placeholder)
 	t.PlaceholderText = placeholder or ""
 	t.PlaceholderColor3 = C.redup
 	t.TextColor3 = C.teks
-	t.Font = Enum.Font.GothamMedium
+	t.Font = Enum.Font.BuilderSansMedium
 	t.TextSize = 14
 	t.ClearTextOnFocus = false
 	t.TextXAlignment = Enum.TextXAlignment.Left
@@ -1859,7 +2045,7 @@ function UI.seksi(induk, judul)
 	f.AutomaticSize = Enum.AutomaticSize.Y
 	f.BackgroundColor3 = C.kartu
 	f.BorderSizePixel = 0
-	Instance.new("UICorner", f).CornerRadius = UDim.new(0, 13)
+	Instance.new("UICorner", f).CornerRadius = UDim.new(0, 14)
 
 	local grad = Instance.new("UIGradient")
 	grad.Color = ColorSequence.new({
@@ -1872,7 +2058,7 @@ function UI.seksi(induk, judul)
 	local garis = Instance.new("UIStroke")
 	garis.Color = C.garis
 	garis.Thickness = 1
-	garis.Transparency = 0.3
+	garis.Transparency = 0.55
 	garis.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	garis.Parent = f
 
@@ -1897,7 +2083,7 @@ function UI.seksi(induk, judul)
 	lay.SortOrder = Enum.SortOrder.LayoutOrder
 	lay.Parent = f
 
-	local t = UI.label(f, string.upper(judul), 11, C.aksen2, Enum.Font.GothamBold)
+	local t = UI.label(f, string.upper(judul), 11, C.aksen2, Enum.Font.BuilderSansBold)
 	t.Size = UDim2.new(1, 0, 0, 16)
 	t.LayoutOrder = 0
 	local titlePad = Instance.new("UIPadding")
@@ -1947,7 +2133,7 @@ function UI.barisGeser(induk, label, awal, minimum, maksimum, satuan, onChange)
 	local lbl = UI.label(baris, label, 13)
 	lbl.Size = UDim2.new(1, -84, 0, 20)
 
-	local angka = UI.label(baris, "", 13, C.aksen2, Enum.Font.GothamBold)
+	local angka = UI.label(baris, "", 13, C.aksen2, Enum.Font.BuilderSansBold)
 	angka.Size = UDim2.new(0, 80, 0, 20)
 	angka.Position = UDim2.new(1, -80, 0, 0)
 	angka.TextXAlignment = Enum.TextXAlignment.Right
@@ -1962,9 +2148,9 @@ function UI.barisGeser(induk, label, awal, minimum, maksimum, satuan, onChange)
 	area.Parent = baris
 
 	local garis = Instance.new("Frame")
-	garis.Size = UDim2.new(1, 0, 0, 6)
-	garis.Position = UDim2.new(0, 0, 0.5, -3)
-	garis.BackgroundColor3 = Color3.fromRGB(52, 52, 76)
+	garis.Size = UDim2.new(1, 0, 0, 4)
+	garis.Position = UDim2.new(0, 0, 0.5, -2)
+	garis.BackgroundColor3 = Color3.fromRGB(52, 51, 58)
 	garis.BorderSizePixel = 0
 	garis.Parent = area
 	Instance.new("UICorner", garis).CornerRadius = UDim.new(1, 0)
@@ -1989,8 +2175,8 @@ function UI.barisGeser(induk, label, awal, minimum, maksimum, satuan, onChange)
 		if v == nilai then return end
 		nilai = v
 		local p = (v - minimum) / (maksimum - minimum)
-		isi.Size = UDim2.new(p, 0, 1, 0)
-		knob.Position = UDim2.new(p, 0, 0.5, 0)
+		FX.tween(isi, TweenInfo.new(0.12, Enum.EasingStyle.Sine), { Size = UDim2.new(p, 0, 1, 0) })
+		FX.tween(knob, TweenInfo.new(0.12, Enum.EasingStyle.Sine), { Position = UDim2.new(p, 0, 0.5, 0) })
 		angka.Text = v .. (satuan and (" " .. satuan) or "")
 		if onChange then onChange(v) end
 	end
@@ -2050,7 +2236,7 @@ function UI.switch(induk, teks, awal, onChange, warnaOn)
 	track.Text = ""
 	track.AutoButtonColor = false
 	track.BorderSizePixel = 0
-	track.BackgroundColor3 = Color3.fromRGB(48, 59, 82)
+	track.BackgroundColor3 = Color3.fromRGB(52, 51, 58)
 	track.Parent = baris
 	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
 	local trackStroke = Instance.new("UIStroke")
@@ -2071,8 +2257,8 @@ function UI.switch(induk, teks, awal, onChange, warnaOn)
 	local warnaNyala = warnaOn or C.aksen
 
 	local function tampil()
-		FX.tween(track, FX.CEPAT, { BackgroundColor3 = state and warnaNyala or Color3.fromRGB(52, 52, 76) })
-		FX.tween(knob, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		FX.tween(track, FX.CEPAT, { BackgroundColor3 = state and warnaNyala or Color3.fromRGB(52, 51, 58) })
+		FX.tween(knob, TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
 			Position = state and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9),
 		})
 	end
@@ -2118,7 +2304,7 @@ function UI.barisCari(induk, placeholder)
 
 	local btnFav = UI.tombol(baris, "★", C.emasGelap, 36, 36)
 	btnFav.Position = UDim2.new(1, -36, 0, 0)
-	btnFav.Font = Enum.Font.GothamBold
+	btnFav.Font = Enum.Font.BuilderSansBold
 	btnFav.TextSize = 21
 	btnFav.TextColor3 = C.emas
 	btnFav.BackgroundTransparency = 0.08
@@ -2147,7 +2333,7 @@ function UI.grid(induk, posY, sisaBawah)
 	f.CanvasSize = UDim2.new(0, 0, 0, 0)
 	f.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	f.Parent = induk
-	Instance.new("UICorner", f).CornerRadius = UDim.new(0, 13)
+	Instance.new("UICorner", f).CornerRadius = UDim.new(0, 14)
 	local gridStroke = Instance.new("UIStroke")
 	gridStroke.Color = C.garis
 	gridStroke.Thickness = 1
@@ -2210,7 +2396,7 @@ function UI.kartuHasil(frame, i, item, jenisThumb, onKlik, jenisFav, onFavChange
 	bintang.BackgroundTransparency = 1
 	bintang.BorderSizePixel = 0
 	bintang.AutoButtonColor = false
-	bintang.Font = Enum.Font.GothamBold
+	bintang.Font = Enum.Font.BuilderSansBold
 	bintang.TextSize = 25
 	bintang.TextStrokeColor3 = Color3.new(0, 0, 0)
 	bintang.TextStrokeTransparency = 0.4 -- agar tetap terlihat di gambar terang
@@ -2346,17 +2532,17 @@ main.Name = "Main"
 main.Size = UDim2.new(0, W, 0, H)
 main.Position = UDim2.new(0.5, -W / 2, 0.5, -H / 2)
 main.BackgroundColor3 = C.bg
-main.BackgroundTransparency = 0.38 -- makin besar makin tembus pandang
+main.BackgroundTransparency = 0.08 -- makin besar makin tembus pandang
 main.BorderSizePixel = 0
 main.ClipsDescendants = true
 main.Parent = gui
-Instance.new("UICorner", main).CornerRadius = UDim.new(0, 16)
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 18)
 
 local gradMain = Instance.new("UIGradient")
 gradMain.Color = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 26, 45)),
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(29, 28, 33)),
 	ColorSequenceKeypoint.new(0.55, C.bg),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(17, 18, 38)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 20, 19)),
 })
 gradMain.Rotation = 28
 gradMain.Parent = main
@@ -2371,7 +2557,7 @@ local gradGaris = Instance.new("UIGradient")
 gradGaris.Color = ColorSequence.new({
 	ColorSequenceKeypoint.new(0, C.aksen),
 	ColorSequenceKeypoint.new(0.5, C.aksen2),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(56, 189, 248)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 122, 72)),
 })
 gradGaris.Parent = garisMain
 
@@ -2381,7 +2567,7 @@ skalaMain.Parent = main
 -- Garis aksen bercahaya di bawah header
 do
 	local garisHeader = Instance.new("Frame")
-	garisHeader.Size = UDim2.new(1, 0, 0, 2)
+	garisHeader.Size = UDim2.new(1, 0, 0, 1)
 	garisHeader.Position = UDim2.new(0, 0, 0, HEAD_H - 1)
 	garisHeader.BackgroundColor3 = Color3.new(1, 1, 1)
 	garisHeader.BorderSizePixel = 0
@@ -2404,7 +2590,7 @@ do
 
 	TweenService:Create(
 		g,
-		TweenInfo.new(2.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		TweenInfo.new(5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
 		{ Offset = Vector2.new(0.5, 0) }
 	):Play()
 end
@@ -2441,20 +2627,22 @@ local sidebar = Instance.new("Frame")
 sidebar.Name = "Sidebar"
 sidebar.Size = UDim2.new(0, SIDE_W, 1, 0)
 sidebar.BackgroundColor3 = C.side
-sidebar.BackgroundTransparency = 0.65
+sidebar.BackgroundTransparency = 0.25
 sidebar.BorderSizePixel = 0
 sidebar.Parent = main
+-- radius sama dengan jendela supaya pojok kiri mengikuti lengkungannya
+Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 18)
 local gradSidebar = Instance.new("UIGradient")
 gradSidebar.Color = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(13, 18, 34)),
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 19, 22)),
 	ColorSequenceKeypoint.new(1, C.side),
 })
 gradSidebar.Rotation = 90
 gradSidebar.Parent = sidebar
 
 local pemisah = Instance.new("Frame")
-pemisah.Size = UDim2.new(0, 1, 1, 0)
-pemisah.Position = UDim2.new(1, -1, 0, 0)
+pemisah.Size = UDim2.new(0, 1, 1, -56)
+pemisah.Position = UDim2.new(1, -1, 0, 28)
 pemisah.BackgroundColor3 = C.aksen2
 pemisah.BackgroundTransparency = 0.68
 pemisah.BorderSizePixel = 0
@@ -2471,7 +2659,7 @@ judulLogo.Position = UDim2.new(0, 14, 0, 9)
 judulLogo.BackgroundTransparency = 1
 judulLogo.Text = "DoyProject"
 judulLogo.TextColor3 = C.teks
-judulLogo.Font = Enum.Font.GothamBold
+judulLogo.Font = Enum.Font.Merriweather
 judulLogo.TextSize = 19
 judulLogo.TextXAlignment = Enum.TextXAlignment.Left
 judulLogo.Parent = logo
@@ -2480,9 +2668,9 @@ do
 	-- Teks judul berwarna gradasi yang bergerak pelan
 	local grad = Instance.new("UIGradient")
 	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(129, 140, 248)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(192, 132, 252)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(56, 189, 248)),
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(196, 166, 110)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(246, 232, 200)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 122, 72)),
 	})
 	grad.Offset = Vector2.new(-0.3, 0)
 	grad.Parent = judulLogo
@@ -2493,7 +2681,7 @@ do
 	):Play()
 end
 
-local subLogo = UI.label(logo, "ROBLOX TOOLKIT", 10, C.redup, Enum.Font.GothamBold)
+local subLogo = UI.label(logo, "ROBLOX TOOLKIT", 10, C.redup, Enum.Font.BuilderSansBold)
 subLogo.Size = UDim2.new(1, -16, 0, 14)
 subLogo.Position = UDim2.new(0, 14, 0, 33)
 
@@ -2524,7 +2712,7 @@ local NAVY = {}
 
 local daftarNav = Instance.new("ScrollingFrame")
 daftarNav.Position = UDim2.new(0, 0, 0, HEAD_H + 8)
-daftarNav.Size = UDim2.new(1, 0, 1, -(HEAD_H + 58))
+daftarNav.Size = UDim2.new(1, 0, 1, -(HEAD_H + 16))
 daftarNav.BackgroundTransparency = 1
 daftarNav.BorderSizePixel = 0
 daftarNav.ScrollBarThickness = 4
@@ -2541,7 +2729,7 @@ indikatorNav.Parent = daftarNav
 Instance.new("UICorner", indikatorNav).CornerRadius = UDim.new(1, 0)
 
 local JARAK_NAV = 42 -- jarak tetap; menu yang tidak muat bisa digulir
-indikatorNav.Size = UDim2.new(0, 4, 0, JARAK_NAV - 22)
+indikatorNav.Size = UDim2.new(0, 3, 0, JARAK_NAV - 22)
 indikatorNav.Position = UDim2.new(0, 0, 0, 9)
 daftarNav.CanvasSize = UDim2.new(0, 0, 0, #NAV * JARAK_NAV)
 for i, n in ipairs(NAV) do
@@ -2555,7 +2743,7 @@ for i, n in ipairs(NAV) do
 	b.BackgroundTransparency = 1
 	b.Text = n.teks
 	b.TextColor3 = C.redup
-	b.Font = Enum.Font.GothamSemibold
+	b.Font = Enum.Font.BuilderSansMedium
 	b.TextSize = 14
 	b.TextXAlignment = Enum.TextXAlignment.Left
 	b.AutoButtonColor = false
@@ -2574,7 +2762,7 @@ for i, n in ipairs(NAV) do
 
 	b.MouseEnter:Connect(function()
 		FX.tween(pad, FX.CEPAT, { PaddingLeft = UDim.new(0, 17) })
-		FX.tween(navStroke, FX.CEPAT, { Transparency = 0.55 })
+		FX.tween(navStroke, FX.CEPAT, { Transparency = 0.8 })
 	end)
 	b.MouseLeave:Connect(function()
 		FX.tween(pad, FX.CEPAT, { PaddingLeft = UDim.new(0, 12) })
@@ -2595,6 +2783,7 @@ do
 	pill.BackgroundColor3 = C.kartu
 	pill.BorderSizePixel = 0
 	pill.Parent = sidebar
+	pill.Visible = false -- penanda Auto Sapa di kiri bawah dihilangkan
 	Instance.new("UICorner", pill).CornerRadius = UDim.new(0, 10)
 	local pillStroke = Instance.new("UIStroke")
 	pillStroke.Color = C.garis
@@ -2828,7 +3017,7 @@ brandMarkStroke.Color = C.aksen2
 brandMarkStroke.Transparency = 0.18
 brandMarkStroke.Thickness = 1.5
 brandMarkStroke.Parent = brandMark
-local brandMarkText = UI.label(brandMark, "D", 23, C.teks, Enum.Font.GothamBlack)
+local brandMarkText = UI.label(brandMark, "D", 23, C.teks, Enum.Font.BuilderSansExtraBold)
 brandMarkText.Size = UDim2.new(1, 0, 1, 0)
 brandMarkText.TextXAlignment = Enum.TextXAlignment.Center
 local brandMarkGrad = Instance.new("UIGradient")
@@ -2840,7 +3029,7 @@ if UI.pasangLogo(brandMark, 1.25) then
 	brandMarkText.Visible = false
 end
 
-local judulHalaman = UI.label(header, "DoyProject", 22, C.teks, Enum.Font.GothamBold)
+local judulHalaman = UI.label(header, "DoyProject", 22, C.teks, Enum.Font.Merriweather)
 judulHalaman.Size = UDim2.new(0, 250, 0, 27)
 judulHalaman.Position = UDim2.new(0, 62, 0, 10)
 
@@ -2854,9 +3043,11 @@ statusHeaderDot.Position = UDim2.new(1, -214, 0.5, -4)
 statusHeaderDot.BackgroundColor3 = C.redup
 statusHeaderDot.BorderSizePixel = 0
 statusHeaderDot.Parent = header
+statusHeaderDot.Visible = false
 Instance.new("UICorner", statusHeaderDot).CornerRadius = UDim.new(1, 0)
-statusHeaderText = UI.label(header, "Status: Idle", 13, C.redup, Enum.Font.GothamSemibold)
+statusHeaderText = UI.label(header, "Status: Idle", 13, C.redup, Enum.Font.BuilderSansMedium)
 statusHeaderText.Size = UDim2.fromOffset(108, 24)
+statusHeaderText.Visible = false
 statusHeaderText.Position = UDim2.new(1, -199, 0.5, -12)
 
 local btnMin = UI.tombol(header, "–", C.input, 32, 32)
@@ -2894,8 +3085,8 @@ miniStroke.Parent = miniLogo
 do
 	local cincin = Instance.new("UIGradient")
 	cincin.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(56, 189, 248)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(192, 132, 252)),
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(150, 122, 72)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(246, 232, 200)),
 		ColorSequenceKeypoint.new(1, Color3.fromRGB(244, 114, 182)),
 	})
 	cincin.Parent = miniStroke
@@ -2910,7 +3101,7 @@ do
 	huruf.Size = UDim2.new(1, 0, 1, 0)
 	huruf.Text = "D"
 	huruf.TextColor3 = Color3.new(1, 1, 1)
-	huruf.Font = Enum.Font.GothamBlack
+	huruf.Font = Enum.Font.BuilderSansExtraBold
 	huruf.TextSize = 22
 	huruf.ZIndex = 52
 	huruf.Parent = miniLogo
@@ -3106,7 +3297,7 @@ do
 	-- Pilih emote sapaan langsung dari halaman ini
 	do
 		local se = UI.seksi(hal, "Emote sapaan")
-		local lblDipakai = UI.label(se, "", 13, C.teks, Enum.Font.GothamBold)
+		local lblDipakai = UI.label(se, "", 13, C.teks, Enum.Font.BuilderSansBold)
 		lblDipakai.Size = UDim2.new(1, 0, 0, 18)
 		UI.tambah(se, lblDipakai)
 
@@ -3312,7 +3503,7 @@ do
 	lblEmote.BackgroundColor3 = C.input
 	lblEmote.Text = emoteAktif.nama
 	lblEmote.TextColor3 = C.teks
-	lblEmote.Font = Enum.Font.GothamMedium
+	lblEmote.Font = Enum.Font.BuilderSansMedium
 	lblEmote.TextSize = 13
 	lblEmote.TextTruncate = Enum.TextTruncate.AtEnd
 	lblEmote.Parent = aksi
@@ -3898,7 +4089,7 @@ end
 	susun.SortOrder = Enum.SortOrder.LayoutOrder
 	susun.Parent = menu
 
-	local judul = UI.label(hal, "", 14, C.teks, Enum.Font.GothamBold)
+	local judul = UI.label(hal, "", 14, C.teks, Enum.Font.BuilderSansBold)
 	judul.Position = UDim2.new(0, 102, 0, 0)
 	judul.Size = UDim2.new(1, -102, 0, 32)
 	local kembali = UI.tombol(hal, "‹ Kembali", C.input, 92, 32)
@@ -3935,14 +4126,14 @@ end
 		b.Size = UDim2.new(1, -6, 0, 54)
 		b.LayoutOrder = i
 
-		local t = UI.label(b, info[2], 14, C.teks, Enum.Font.GothamBold)
+		local t = UI.label(b, info[2], 14, C.teks, Enum.Font.BuilderSansBold)
 		t.Position = UDim2.new(0, 14, 0, 9)
 		t.Size = UDim2.new(1, -46, 0, 18)
 		local d = UI.label(b, info[3], 12, C.redup)
 		d.Position = UDim2.new(0, 14, 0, 29)
 		d.Size = UDim2.new(1, -46, 0, 16)
 		d.TextTruncate = Enum.TextTruncate.AtEnd
-		local panah = UI.label(b, "›", 22, C.teks, Enum.Font.GothamBold)
+		local panah = UI.label(b, "›", 22, C.teks, Enum.Font.BuilderSansBold)
 		panah.Position = UDim2.new(1, -26, 0, 14)
 		panah.Size = UDim2.new(0, 16, 0, 24)
 
@@ -4049,7 +4240,7 @@ end
 					foto.Parent = b
 					Instance.new("UICorner", foto).CornerRadius = UDim.new(1, 0)
 
-					local nama = UI.label(b, p.DisplayName, 14, C.teks, Enum.Font.GothamBold)
+					local nama = UI.label(b, p.DisplayName, 14, C.teks, Enum.Font.BuilderSansBold)
 					nama.Position = UDim2.new(0, 56, 0, 7)
 					nama.Size = UDim2.new(1, -62, 0, 18)
 					nama.TextTruncate = Enum.TextTruncate.AtEnd
@@ -4812,38 +5003,33 @@ do
 
 	-- SELAMAT DATANG
 	local hero = Instance.new("Frame")
-	hero.Size = UDim2.new(1, 0, 0, 132)
-	hero.Position = UDim2.new(0, 0, 0, 0)
-	hero.BackgroundColor3 = Color3.fromRGB(36, 27, 81)
+	hero.Size = UDim2.new(1, 0, 0, 112)
+	hero.BackgroundColor3 = Color3.new(1, 1, 1) -- warna diambil dari gradasi
 	hero.BorderSizePixel = 0
 	UI.tambah(hal, hero)
-	Instance.new("UICorner", hero).CornerRadius = UDim.new(0, 16)
+	Instance.new("UICorner", hero).CornerRadius = UDim.new(0, 14)
 	local heroGrad = Instance.new("UIGradient")
-	heroGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(66, 42, 142)),
-		ColorSequenceKeypoint.new(0.52, Color3.fromRGB(35, 28, 79)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 25, 49)),
-	})
-	heroGrad.Rotation = 8
+	heroGrad.Color = ColorSequence.new(C.kartu:Lerp(C.aksen, 0.28), C.kartu)
+	heroGrad.Rotation = 15
 	heroGrad.Parent = hero
 	local heroStroke = Instance.new("UIStroke")
 	heroStroke.Color = C.aksen2
-	heroStroke.Transparency = 0.48
+	heroStroke.Transparency = 0.7
 	heroStroke.Thickness = 1
 	heroStroke.Parent = hero
 
 	local avatar = Instance.new("ImageLabel")
-	avatar.Size = UDim2.fromOffset(108, 108)
-	avatar.Position = UDim2.new(0, 12, 0.5, -54)
-	avatar.BackgroundColor3 = Color3.fromRGB(28, 24, 60)
+	avatar.Size = UDim2.fromOffset(78, 78)
+	avatar.Position = UDim2.new(0, 16, 0.5, -39)
+	avatar.BackgroundColor3 = C.input
 	avatar.BorderSizePixel = 0
 	avatar.ScaleType = Enum.ScaleType.Crop
 	avatar.Parent = hero
-	Instance.new("UICorner", avatar).CornerRadius = UDim.new(0, 13)
+	Instance.new("UICorner", avatar).CornerRadius = UDim.new(1, 0)
 	local avatarStroke = Instance.new("UIStroke")
-	avatarStroke.Color = Color3.fromRGB(176, 135, 255)
-	avatarStroke.Transparency = 0.18
-	avatarStroke.Thickness = 1.3
+	avatarStroke.Color = C.aksen2
+	avatarStroke.Transparency = 0.2
+	avatarStroke.Thickness = 2
 	avatarStroke.Parent = avatar
 	task.spawn(function()
 		local ok, imageUrl = pcall(function()
@@ -4858,23 +5044,16 @@ do
 		end
 	end)
 
-	local welcome = UI.label(hero, "Halo, Selamat Datang!  👋", 21, C.teks, Enum.Font.GothamBold)
-	welcome.Position = UDim2.new(0, 136, 0, 25)
-	welcome.Size = UDim2.new(1, -154, 0, 31)
-	local welcomeDesc = UI.label(
-		hero,
-		"Santai dulu, jelajahi map, dan nikmati waktu seru bersama teman-temanmu!",
-		12,
-		Color3.fromRGB(224, 220, 255)
-	)
-	welcomeDesc.Position = UDim2.new(0, 138, 0, 62)
-	welcomeDesc.Size = UDim2.new(1, -160, 0, 34)
-	welcomeDesc.TextWrapped = true
-	welcomeDesc.TextYAlignment = Enum.TextYAlignment.Top
-	local welcomeTag =
-		UI.label(hero, "DOYPROJECT  /  SELAMAT BERMAIN", 9, Color3.fromRGB(203, 181, 255), Enum.Font.GothamBold)
-	welcomeTag.Position = UDim2.new(0, 138, 1, -19)
-	welcomeTag.Size = UDim2.new(1, -160, 0, 13)
+	local function teksHero(isi, ukuran, warna, font, y, tinggi)
+		local t = UI.label(hero, isi, ukuran, warna, font)
+		t.Position = UDim2.new(0, 110, 0, y)
+		t.Size = UDim2.new(1, -124, 0, tinggi)
+		t.TextTruncate = Enum.TextTruncate.AtEnd
+		return t
+	end
+	teksHero("Selamat datang,", 12, C.aksen2, Enum.Font.BuilderSansMedium, 20, 18)
+	teksHero(player.DisplayName, 22, C.teks, Enum.Font.BuilderSansBold, 40, 28)
+	teksHero("@" .. player.Name .. "  •  Selamat bermain!", 12, C.redup, Enum.Font.BuilderSans, 72, 18)
 
 	-- PENCARIAN MENU
 	local sc = UI.seksi(hal, "Cari menu")
@@ -4965,7 +5144,7 @@ do
 		l.TextTruncate = Enum.TextTruncate.AtEnd
 		return l
 	end
-	local namaGame = info(8, "Memuat...", 17, C.teks, Enum.Font.GothamBold)
+	local namaGame = info(8, "Memuat...", 17, C.teks, Enum.Font.BuilderSansBold)
 	local pembuat = info(36, "Pembuat: -", 12, C.redup)
 	info(58, "Place ID: " .. game.PlaceId, 12, C.redup)
 	info(80, "Universe ID: " .. game.GameId, 12, C.redup)
@@ -4986,7 +5165,7 @@ do
 		local f = baris(ss, 20)
 		local kiri = UI.label(f, judul, 12, C.redup)
 		kiri.Size = UDim2.new(0.4, 0, 1, 0)
-		local kanan = UI.label(f, "-", 12, C.teks, Enum.Font.GothamSemibold)
+		local kanan = UI.label(f, "-", 12, C.teks, Enum.Font.BuilderSansMedium)
 		kanan.Position = UDim2.new(0.4, 0, 0, 0)
 		kanan.Size = UDim2.new(0.6, 0, 1, 0)
 		kanan.TextTruncate = Enum.TextTruncate.AtEnd
@@ -6574,7 +6753,7 @@ end -- =========================================================================
 		sPreset,
 		"Pilih tema dunia. Pencahayaan, atmosfer, post-processing, langit, cuaca, dan entity dipasang sekaligus di sekitar posisimu saat ini."
 	)
-	lblAktif = UI.label(sPreset, "Preset aktif: Normal", 12, C.aksen2, Enum.Font.GothamBold)
+	lblAktif = UI.label(sPreset, "Preset aktif: Normal", 12, C.aksen2, Enum.Font.BuilderSansBold)
 	lblAktif.Size = UDim2.new(1, 0, 0, 18)
 	UI.tambah(sPreset, lblAktif)
 
@@ -9267,7 +9446,7 @@ if WL.owner then
 
 		local infoStatus = {} -- username -> { label, baris }
 		local presensi = {} -- userId -> data dari Roblox
-		local ringkasan = UI.label(kartu, "Memeriksa status...", 12, C.redup, Enum.Font.GothamBold)
+		local ringkasan = UI.label(kartu, "Memeriksa status...", 12, C.redup, Enum.Font.BuilderSansBold)
 		ringkasan.Size = UDim2.new(1, 0, 0, 18)
 		UI.tambah(kartu, ringkasan)
 		ringkasan.LayoutOrder = 999
@@ -9379,7 +9558,7 @@ if WL.owner then
 			foto.Parent = b
 			Instance.new("UICorner", foto).CornerRadius = UDim.new(1, 0)
 
-			local display = UI.label(b, nama, 14, C.teks, Enum.Font.GothamBold)
+			local display = UI.label(b, nama, 14, C.teks, Enum.Font.BuilderSansBold)
 			display.Position = UDim2.new(0, 56, 0, 7)
 			display.Size = UDim2.new(1, -140, 0, 18)
 			display.TextTruncate = Enum.TextTruncate.AtEnd
@@ -9541,7 +9720,7 @@ pilihTab = function(nama)
 	for k, h in pairs(HAL) do
 		if k == pageKey then
 			if not h.Visible then
-				h.Position = UDim2.new(0, pertama and 0 or 22, 0, 0)
+				h.Position = UDim2.new(0, 0, 0, pertama and 0 or 18)
 				h.Visible = true
 				if not pertama then
 					FX.tween(h, FX.SEDANG, { Position = UDim2.new(0, 0, 0, 0) })
@@ -9556,7 +9735,7 @@ pilihTab = function(nama)
 	for k, b in pairs(NAVBTN) do
 		local dipilih = k == selectedNav
 		FX.tween(b, FX.CEPAT, {
-			BackgroundTransparency = dipilih and 0.72 or 1,
+			BackgroundTransparency = dipilih and 0.78 or 1,
 			TextColor3 = dipilih and C.teks or C.redup,
 		})
 	end
@@ -9683,6 +9862,7 @@ local function restoreWindow()
 		TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
 		function()
 			MINI.sibuk = false
+			main.Position = posisiJendela -- cegah jendela bergeser tiap buka-tutup
 			-- Koreksi sekali lagi setelah animasi agar ukuran akhir tetap di area layar.
 			clampMainToScreen()
 		end
@@ -9723,6 +9903,101 @@ function MINI.ikutiTarget()
 end
 
 btnMin.MouseButton1Click:Connect(minimizeWindow)
+
+-- Pegangan di pojok kanan bawah: tarik untuk mengubah lebar dan tinggi jendela.
+-- Teks dan tombol tetap sama besar, isinya yang merapat mengikuti ukuran jendela.
+do
+	local MIN_W, MIN_H = 460, 340
+	local MAKS_W, MAKS_H = math.max(W, 1100), math.max(H, 760)
+
+	local function susun()
+		-- sidebar ikut merapat saat jendela menyempit
+		local samping = math.clamp(math.floor(W * 0.25), 134, SIDE_W)
+		main.Size = UDim2.fromOffset(W, H)
+		sidebar.Size = UDim2.new(0, samping, 1, 0)
+		konten.Size = UDim2.new(1, -samping, 1, 0)
+		konten.Position = UDim2.new(0, samping, 0, 0)
+
+		-- judul mengikuti sisa lebar header
+		local sisa = 154
+		judulHalaman.Size = UDim2.new(1, -sisa, 0, 27)
+		subJudul.Size = UDim2.new(1, -sisa, 0, 16)
+		judulHalaman.TextTruncate = Enum.TextTruncate.AtEnd
+		subJudul.TextTruncate = Enum.TextTruncate.AtEnd
+	end
+	susun()
+
+	local pegangan = UI.tombol(main, "", C.input, 30, 30)
+	pegangan.Name = "PeganganUkuran"
+	pegangan.Position = UDim2.new(1, -36, 1, -36)
+	pegangan.ZIndex = 60
+	pegangan:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
+
+	-- ikon panah dua arah diagonal: { x, y, lebar, tinggi, putaran }
+	for _, g in ipairs({
+		{ 15, 15, 16, 2, 45 },
+		{ 12, 9, 8, 2, 0 }, { 9, 12, 2, 8, 0 },
+		{ 18, 21, 8, 2, 0 }, { 21, 18, 2, 8, 0 },
+	}) do
+		local garis = Instance.new("Frame")
+		garis.AnchorPoint = Vector2.new(0.5, 0.5)
+		garis.Position = UDim2.fromOffset(g[1], g[2])
+		garis.Size = UDim2.fromOffset(g[3], g[4])
+		garis.Rotation = g[5]
+		garis.BackgroundColor3 = C.teks
+		garis.BorderSizePixel = 0
+		garis.ZIndex = 61
+		garis.Parent = pegangan
+	end
+
+	local tarik, awal, awalW, awalH, skalaAwal = nil, nil, nil, nil, nil
+
+	pegangan.InputBegan:Connect(function(input)
+		if terlipat or MINI.sibuk then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			tarik, awal = input, input.Position
+			awalW, awalH, skalaAwal = W, H, math.max(0.1, uiFullScale)
+		end
+	end)
+
+	-- koneksi diputus saat jendela ditutup agar tidak menumpuk
+	local konUbah = UserInputService.InputChanged:Connect(function(input)
+		if not tarik or terlipat or MINI.sibuk then
+			return
+		end
+		local tikus = tarik.UserInputType == Enum.UserInputType.MouseButton1
+			and input.UserInputType == Enum.UserInputType.MouseMovement
+		if not (tikus or input == tarik) then
+			return
+		end
+
+		local d = input.Position - awal
+		local left, top, right, bottom = getSafeScreenBounds()
+		-- tidak melebihi layar, kecuali ukuran awalnya memang sudah lebih besar
+		local batasW = math.clamp(right - left, awalW, MAKS_W)
+		local batasH = math.clamp(bottom - top, awalH, MAKS_H)
+		W = math.floor(math.clamp(awalW + d.X / skalaAwal, MIN_W, batasW))
+		H = math.floor(math.clamp(awalH + d.Y / skalaAwal, MIN_H, batasH))
+
+		susun()
+		clampMainToScreen()
+		posisiJendela = main.Position
+	end)
+
+	local konLepas = UserInputService.InputEnded:Connect(function(input)
+		if tarik and (input == tarik or input.UserInputType == Enum.UserInputType.MouseButton1) then
+			tarik = nil
+		end
+	end)
+
+	gui.Destroying:Connect(function()
+		konUbah:Disconnect()
+		konLepas:Disconnect()
+	end)
+end
 
 -- Drag logo mini saat jendela diminimalkan.
 -- Gerakan kecil dianggap klik; gerakan lebih dari 6px dianggap drag.
@@ -9850,7 +10125,7 @@ end)
 ;(function()
 	local hal = HAL.gerobak
 
-	local lblToast = UI.label(gui, "", 13, C.teks, Enum.Font.GothamSemibold)
+	local lblToast = UI.label(gui, "", 13, C.teks, Enum.Font.BuilderSansMedium)
 	lblToast.AnchorPoint = Vector2.new(0.5, 0)
 	lblToast.Position = UDim2.new(0.5, 0, 0, 60)
 	lblToast.Size = UDim2.fromOffset(360, 44)
@@ -10599,13 +10874,59 @@ do
 		TweenService:Create(obj, info, props):Play()
 	end
 
-	-- Garis tepi jendela berputar pelan
-	garisMain.Thickness = 1.8
-	garisMain.Transparency = 0.12
+	-- Teks yang masih memakai font bawaan ikut diseragamkan
+	for _, obj in ipairs(gui:GetDescendants()) do
+		if
+			(obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox"))
+			and (obj.Font == Enum.Font.SourceSans or obj.Font == Enum.Font.Legacy)
+		then
+			obj.Font = Enum.Font.BuilderSans
+		end
+	end
+
+	-- Sudut lebih tumpul untuk semua elemen, termasuk yang dibuat belakangan
+	local function tumpulkan(obj)
+		if obj:IsA("UICorner") then
+			local r = obj.CornerRadius
+			if r.Scale == 0 and not obj:GetAttribute("tumpul") then
+				obj:SetAttribute("tumpul", true)
+				obj.CornerRadius = UDim.new(0, math.clamp(math.floor(r.Offset * 1.6), 12, 28))
+			end
+		elseif obj:IsA("GuiObject") and not obj:FindFirstChildOfClass("UICorner") then
+			-- lapisan layar penuh tetap kotak agar tidak ada celah di pojok layar
+			if obj.Parent == gui and obj.Size.X.Scale >= 1 and obj.Size.Y.Scale >= 1 then
+				return
+			end
+			local sudut = Instance.new("UICorner")
+			sudut:SetAttribute("tumpul", true)
+			sudut.CornerRadius = UDim.new(0, 12)
+			sudut.Parent = obj
+		end
+	end
+	for _, obj in ipairs(gui:GetDescendants()) do
+		tumpulkan(obj)
+	end
+	gui.DescendantAdded:Connect(function(obj)
+		task.defer(tumpulkan, obj)
+	end)
+
+	-- Dua cahaya emas berlari mengelilingi tepi jendela
+	local redupTepi = Color3.fromRGB(70, 58, 36)
+	local terangTepi = Color3.fromRGB(255, 232, 170)
+	garisMain.Color = Color3.new(1, 1, 1) -- warna diambil dari gradasi
+	garisMain.Thickness = 2.5
+	garisMain.Transparency = 0
+	gradGaris.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, terangTepi),
+		ColorSequenceKeypoint.new(0.18, redupTepi),
+		ColorSequenceKeypoint.new(0.5, redupTepi),
+		ColorSequenceKeypoint.new(0.82, redupTepi),
+		ColorSequenceKeypoint.new(1, terangTepi),
+	})
 	gradGaris.Rotation = 0
 	TweenService:Create(
 		gradGaris,
-		TweenInfo.new(6, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1, false),
+		TweenInfo.new(7, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1, false),
 		{ Rotation = 360 }
 	):Play()
 
@@ -10619,7 +10940,7 @@ do
 		end
 		if not obj:FindFirstChildOfClass("UIGradient") then
 			local grad = Instance.new("UIGradient")
-			grad.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(212, 216, 236))
+			grad.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(224, 221, 214))
 			grad.Rotation = 90
 			grad.Parent = obj
 		end
@@ -10777,13 +11098,13 @@ do
 			huruf.Size = UDim2.fromScale(1, 1)
 			huruf.Text = "D"
 			huruf.TextSize = 28
-			huruf.Font = Enum.Font.GothamBlack
+			huruf.Font = Enum.Font.BuilderSansExtraBold
 			huruf.TextColor3 = warna
 			huruf.Parent = ikon
 		end
 		teks("1\n0\n1\n0", 43, 4, 8, 38, 8, Enum.Font.Code, Color3.fromRGB(110, 110, 118))
-		teks("DOYPROJECT", 57, 7, 100, 17, 14, Enum.Font.GothamBlack, Color3.new(1, 1, 1))
-		teks(p.DisplayName, 57, 24, 100, 15, 12, Enum.Font.Gotham, Color3.fromRGB(190, 190, 196))
+		teks("DOYPROJECT", 57, 7, 100, 17, 14, Enum.Font.BuilderSansExtraBold, Color3.new(1, 1, 1))
+		teks(p.DisplayName, 57, 24, 100, 15, 12, Enum.Font.BuilderSans, Color3.fromRGB(190, 190, 196))
 	end
 
 	local LAMA_MUNCUL = 0.9 -- detik
@@ -10948,7 +11269,7 @@ do
 			huruf.BackgroundTransparency = 1
 			huruf.Text = "D"
 			huruf.TextColor3 = terang
-			huruf.Font = Enum.Font.GothamBlack
+			huruf.Font = Enum.Font.BuilderSansExtraBold
 			huruf.TextSize = owner and 36 or 28
 			huruf.Parent = bulat
 		end
@@ -12097,7 +12418,7 @@ end)()
 		t.Size = UDim2.new(1, -44, 0, 24)
 		t.Text = isi
 		t.TextSize = 12
-		t.Font = Enum.Font.GothamBold
+		t.Font = Enum.Font.BuilderSansBold
 		t.TextColor3 = warna
 		t.TextXAlignment = Enum.TextXAlignment.Left
 		t.TextTruncate = Enum.TextTruncate.AtEnd
@@ -12116,7 +12437,7 @@ end)()
 	tutup.Text = "X"
 	tutup.TextColor3 = Color3.new(1, 1, 1)
 	tutup.TextSize = 15
-	tutup.Font = Enum.Font.GothamBlack
+	tutup.Font = Enum.Font.BuilderSansExtraBold
 	Instance.new("UICorner", tutup).CornerRadius = UDim.new(1, 0)
 	tutup.ZIndex = 23
 	tutup.Parent = panel
@@ -12365,7 +12686,7 @@ do
 	-- Pemberitahuan singkat agar pengguna tahu kenapa karakternya berpindah
 	local function beriTahu(owner)
 		tutupKotak()
-		local l = UI.label(gui, "Kamu ditarik oleh " .. owner.DisplayName .. " (owner)", 13, C.teks, Enum.Font.GothamBold)
+		local l = UI.label(gui, "Kamu ditarik oleh " .. owner.DisplayName .. " (owner)", 13, C.teks, Enum.Font.BuilderSansBold)
 		l.Size = UDim2.fromOffset(260, 34)
 		l.Position = UDim2.new(0.5, -130, 0, 70)
 		l.BackgroundColor3 = C.side
@@ -12517,7 +12838,7 @@ do
 				foto.Parent = baris
 				Instance.new("UICorner", foto).CornerRadius = UDim.new(1, 0)
 
-				local nama = UI.label(baris, p.DisplayName, 13, C.teks, Enum.Font.GothamBold)
+				local nama = UI.label(baris, p.DisplayName, 13, C.teks, Enum.Font.BuilderSansBold)
 				nama.Position = UDim2.new(0, 52, 0, 6)
 				nama.Size = UDim2.new(1, -136, 0, 18)
 				nama.TextTruncate = Enum.TextTruncate.AtEnd
@@ -12932,7 +13253,7 @@ end)()
 do
 	local hal = HAL.pengguna
 	local sk = UI.seksi(hal, "Pengguna DoyProject")
-	local jumlah = UI.label(sk, "Memuat daftar pengguna...", 12, C.redup, Enum.Font.GothamBold)
+	local jumlah = UI.label(sk, "Memuat daftar pengguna...", 12, C.redup, Enum.Font.BuilderSansBold)
 	jumlah.Size = UDim2.new(1, 0, 0, 18)
 	UI.tambah(sk, jumlah)
 
@@ -13066,7 +13387,7 @@ do
 		foto.Parent = b
 		Instance.new("UICorner", foto).CornerRadius = UDim.new(1, 0)
 
-		local display = UI.label(b, nama, 13, C.teks, Enum.Font.GothamBold)
+		local display = UI.label(b, nama, 13, C.teks, Enum.Font.BuilderSansBold)
 		display.Position = UDim2.new(0, 58, 0, 8)
 		display.Size = UDim2.new(1, -206, 0, 18)
 		display.TextTruncate = Enum.TextTruncate.AtEnd
@@ -13303,7 +13624,7 @@ do
 		f.Parent = gui
 		Instance.new("UICorner", f).CornerRadius = UDim.new(0, 12)
 
-		local l = UI.label(f, pengirim.DisplayName .. " (@" .. pengirim.Name .. ") ingin menarikmu", 13, C.teks, Enum.Font.GothamBold)
+		local l = UI.label(f, pengirim.DisplayName .. " (@" .. pengirim.Name .. ") ingin menarikmu", 13, C.teks, Enum.Font.BuilderSansBold)
 		l.Size = UDim2.new(1, -16, 0, 40)
 		l.Position = UDim2.new(0, 8, 0, 4)
 		l.TextWrapped = true
@@ -13779,7 +14100,7 @@ do
 		if not nyala then
 			return
 		end
-		hud = UI.label(gui, "", 13, C.teks, Enum.Font.GothamBold)
+		hud = UI.label(gui, "", 13, C.teks, Enum.Font.BuilderSansBold)
 		hud.Size = UDim2.fromOffset(230, 26)
 		hud.Position = UDim2.new(0.5, -115, 0, 8)
 		hud.BackgroundColor3 = C.side
@@ -13845,7 +14166,7 @@ end
 		local l = Instance.new("TextLabel")
 		l.BackgroundTransparency = 1
 		l.Text, l.Position, l.Size = isi, pos, ukuran
-		l.TextColor3, l.TextSize, l.Font = warna or Color3.fromRGB(70, 45, 25), besar, Enum.Font.GothamBold
+		l.TextColor3, l.TextSize, l.Font = warna or Color3.fromRGB(70, 45, 25), besar, Enum.Font.BuilderSansBold
 		l.TextTruncate = Enum.TextTruncate.AtEnd
 		l.Parent = induk
 		return l
@@ -14874,20 +15195,27 @@ local function cleanup()
 end
 
 btnClose.MouseButton1Click:Connect(function()
-	FX.animasiSkala(uiFullScale, 0, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.In), cleanup)
+	FX.animasiSkala(uiFullScale, 0, TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.In), cleanup)
 end)
 if getgenv then
 	getgenv().AutoSapaCleanup = cleanup
 end
 print("[DoyProject] dimuat")
 
--- Animasi buka jendela
-clampMainToScreen()
-FX.animasiSkala(
-	uiFullScale * 0.5,
-	uiFullScale,
-	TweenInfo.new(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-	function()
-		clampMainToScreen()
+-- Animasi buka jendela, setelah loading screen selesai
+main.Visible = false
+_G.DoyTutupLoading(function()
+	if not main.Parent then
+		return
 	end
-)
+	main.Visible = true
+	clampMainToScreen()
+	FX.animasiSkala(
+		uiFullScale * 0.92,
+		uiFullScale,
+		TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+		function()
+			clampMainToScreen()
+		end
+	)
+end)
