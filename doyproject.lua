@@ -2502,6 +2502,7 @@ local NAV = {
 	{ key = "beranda", teks = "⌂   Beranda" },
 	{ key = "skrip", teks = "⚡   Anti VCB" },
 	{ key = "emote", teks = "☻   Emote" },
+	{ key = "avatar", teks = "👕  Copy Avatar" },
 	{ key = "animasi", teks = "✦   Animasi" },
 	{ key = "grafik", teks = "❄   Grafik" },
 	{ key = "autosapa", teks = "👋  Auto Sapa" },
@@ -3071,6 +3072,7 @@ HAL.gerobak = halamanGulir()
 HAL.peta = halamanGulir()
 HAL.hide = halamanBebas()
 HAL.skrip = halamanGulir()
+HAL.avatar = halamanGulir()
 if WL.owner then
 	HAL.owner = halamanGulir()
 	HAL.whitelist = halamanGulir()
@@ -4885,6 +4887,7 @@ do
 		alat = "server sepi ramai acak rejoin masuk ulang",
 		owner = "tarik pedang",
 		whitelist = "izin daftar",
+		avatar = "copy avatar baju skin tiru",
 		skrip = "anti vcb script execute",
 	}
 	local tombolMenu = {}
@@ -9494,6 +9497,7 @@ local JUDUL = {
 	pengaturan = "Atur tampilan logo DoyProject",
 	pengguna = "Pengguna DoyProject di server ini",
 	alat = "Server sepi, ramai, acak, atau masuk ulang",
+	avatar = "Tiru avatar pemain lain",
 	skrip = "Jalankan script Anti VCB dari luar",
 	emote = "Cari dan coba emote dari katalog Roblox",
 	animasi = "Cari dan terapkan paket animasi karakter",
@@ -11081,6 +11085,592 @@ do
 end
 
 ----------------------------------------------------------------
+-- COPY AVATAR (terlihat oleh sesama pengguna script)
+-- UserId avatar dikirim lewat kecepatan 3 animasi berbobot nyaris nol:
+-- bagian bawah (2..3), bagian atas (10..12), dan pengecek (6..7).
+----------------------------------------------------------------
+;(function()
+	local myId = nil -- avatar yang sedang kutiru
+	local jalan = true
+	local sinyal, sinyalUntuk, sinyalId = {}, nil, nil
+	local keadaan = {} -- [Player] = data avatar yang terpasang
+	local cache = {} -- [UserId] = model avatar
+	local status
+
+	local function animatorDari(p)
+		local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+		return hum and hum:FindFirstChildOfClass("Animator"), hum
+	end
+
+	local function matikanSinyal()
+		for _, t in ipairs(sinyal) do
+			pcall(function()
+				t:Stop(0)
+			end)
+		end
+		table.clear(sinyal)
+		sinyalUntuk, sinyalId = nil, nil
+	end
+
+	local function kirim()
+		local animator, hum = animatorDari(player)
+		if not myId or not animator then
+			matikanSinyal()
+			return
+		end
+		if sinyalUntuk == animator and sinyalId == myId and sinyal[1] and sinyal[1].IsPlaying then
+			return
+		end
+		matikanSinyal()
+		local r15 = hum.RigType == Enum.HumanoidRigType.R15
+		local daftar = r15 and { "507771019", "507776043", "507777268" }
+			or { "182435998", "182436842", "182436935" }
+		local rendah, tinggi = myId % 100000, math.floor(myId / 100000)
+		local laju = { 2 + rendah * 1e-5, 10 + tinggi * 1e-5, 6 + ((rendah + tinggi) % 1000) * 1e-3 }
+		for i = 1, 3 do
+			local a = Instance.new("Animation")
+			a.AnimationId = "rbxassetid://" .. daftar[i]
+			local t = animator:LoadAnimation(a)
+			t.Priority = Enum.AnimationPriority.Core
+			t.Looped = true
+			t:Play(0, 0.001, laju[i])
+			sinyal[i] = t
+		end
+		sinyalUntuk, sinyalId = animator, myId
+	end
+
+	local function baca(p)
+		local animator = animatorDari(p)
+		if not animator then
+			return nil
+		end
+		local rendah, tinggi, cek
+		for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+			local s = t.Speed
+			local function cocok(dasar, langkah, maks)
+				local n = math.floor((s - dasar) / langkah + 0.5)
+				if n >= 0 and n <= maks and math.abs(s - (dasar + n * langkah)) < 3e-6 then
+					return n
+				end
+			end
+			rendah = cocok(2, 1e-5, 99999) or rendah
+			tinggi = cocok(10, 1e-5, 200000) or tinggi
+			cek = cocok(6, 1e-3, 999) or cek
+		end
+		if rendah and tinggi and cek == (rendah + tinggi) % 1000 then
+			local id = tinggi * 100000 + rendah
+			return id > 0 and id or nil
+		end
+	end
+
+	local function ambilModel(id, rig)
+		local kunci = id .. rig.Name
+		if not cache[kunci] then
+			local ok, model = pcall(function()
+				local desc = Players:GetHumanoidDescriptionFromUserId(id)
+				return Players:CreateHumanoidModelFromDescription(desc, rig)
+			end)
+			if not ok or not model then
+				ok, model = pcall(function()
+					return Players:CreateHumanoidModelFromUserId(id)
+				end)
+			end
+			if not ok or not model then
+				ok, model = pcall(function()
+					return Players:GetCharacterAppearanceAsync(id)
+				end)
+			end
+			cache[kunci] = ok and model or nil
+		end
+		return cache[kunci]
+	end
+
+	local KELAS = { "Accessory", "Shirt", "Pants", "ShirtGraphic", "BodyColors", "CharacterMesh" }
+	local function bagianAvatar(o)
+		return table.find(KELAS, o.ClassName) ~= nil
+	end
+
+	local BADAN = {
+		"Head", "UpperTorso", "LowerTorso",
+		"LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand",
+		"LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot",
+	}
+
+	-- sendi mengikuti posisi attachment yang baru
+	local function aturSendi(char)
+		for _, m in ipairs(char:GetDescendants()) do
+			if m:IsA("Motor6D") and m.Part0 and m.Part1 then
+				local a0 = m.Part0:FindFirstChild(m.Name .. "RigAttachment")
+				local a1 = m.Part1:FindFirstChild(m.Name .. "RigAttachment")
+				if a0 and a1 then
+					m.C0, m.C1 = a0.CFrame, a1.CFrame
+				end
+			end
+		end
+	end
+
+	-- salin bentuk satu bagian badan tanpa mengganti part aslinya
+	local function salinBentuk(tujuan, sumber)
+		tujuan:ApplyMesh(sumber)
+		tujuan.TextureID = sumber.TextureID
+		tujuan.Size = sumber.Size
+		tujuan.Color = sumber.Color
+		for _, o in ipairs(tujuan:GetChildren()) do
+			if o:IsA("SurfaceAppearance") then
+				o:Destroy()
+			end
+		end
+		for _, o in ipairs(sumber:GetChildren()) do
+			if o:IsA("SurfaceAppearance") then
+				o:Clone().Parent = tujuan
+			elseif o:IsA("Attachment") then
+				local milik = tujuan:FindFirstChild(o.Name)
+				if milik then
+					milik.CFrame = o.CFrame
+				end
+			end
+		end
+	end
+
+	local function pasangBadan(char, model, d)
+		for _, nama in ipairs(BADAN) do
+			local tujuan, sumber = char:FindFirstChild(nama), model:FindFirstChild(nama)
+			if tujuan and sumber and tujuan:IsA("MeshPart") and sumber:IsA("MeshPart") then
+				local cadangan = tujuan:Clone()
+				local ok, err = pcall(salinBentuk, tujuan, sumber)
+				if cadangan then
+					table.insert(d.badan, { part = tujuan, asli = cadangan })
+				end
+				if not ok then
+					warn("[DoyProject] Bentuk " .. nama .. " gagal: " .. tostring(err))
+				end
+			end
+		end
+		aturSendi(char)
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		local humBaru = model:FindFirstChildOfClass("Humanoid")
+		if hum and humBaru and #d.badan > 0 then
+			d.hum, d.tinggiLama = hum, hum.HipHeight
+			hum.HipHeight = humBaru.HipHeight
+		end
+	end
+
+	local function lepasBadan(d)
+		for _, b in ipairs(d.badan) do
+			pcall(salinBentuk, b.part, b.asli)
+			b.asli:Destroy()
+		end
+		if d.char.Parent then
+			aturSendi(d.char)
+		end
+		if d.hum and d.hum.Parent then
+			d.hum.HipHeight = d.tinggiLama
+		end
+	end
+
+	-- TAMPILAN R6: rig asli (R15) disembunyikan, boneka R6 mengikuti gerakannya
+	local tipeAvatar = {}
+	local function avatarR6(id)
+		if tipeAvatar[id] == nil then
+			local ok, info = pcall(function()
+				return Players:GetCharacterAppearanceInfoAsync(id)
+			end)
+			if not ok then
+				return false
+			end
+			tipeAvatar[id] = tostring(info.playerAvatarType):find("R6") ~= nil
+		end
+		return tipeAvatar[id]
+	end
+
+	local LIMB = { "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
+
+	-- animasi bawaan R6 asli
+	local ANIM_R6 = {
+		diam = "180435571", jalan = "180426354", lompat = "125750702",
+		jatuh = "180436148", panjat = "180436334", duduk = "178130996",
+		alat = "182393478",
+	}
+
+	local function pasangR6(p, char, hum, id)
+		local model = ambilModel(id, Enum.HumanoidRigType.R6)
+		if not model or p.Character ~= char then
+			return false
+		end
+		local boneka = model:Clone()
+		local akarB = boneka and boneka:FindFirstChild("HumanoidRootPart")
+		local humB = boneka and boneka:FindFirstChildOfClass("Humanoid")
+		if not (akarB and humB and boneka:FindFirstChild("Torso") and boneka:FindFirstChild("Head")) then
+			return false
+		end
+
+		-- aksesori dipasang ulang dengan weld ke bagian badannya
+		for _, acc in ipairs(boneka:GetChildren()) do
+			local handle = acc:IsA("Accessory") and acc:FindFirstChild("Handle")
+			if handle then
+				local a0 = handle:FindFirstChildOfClass("Attachment")
+				local induk, offset = boneka.Head, CFrame.new(0, 0.5, 0) * acc.AttachmentPoint:Inverse()
+				for _, nama in ipairs(LIMB) do
+					local limb = boneka:FindFirstChild(nama)
+					local a1 = a0 and limb and limb:FindFirstChild(a0.Name)
+					if a1 then
+						induk, offset = limb, a1.CFrame * a0.CFrame:Inverse()
+						break
+					end
+				end
+				for _, o in ipairs(handle:GetChildren()) do
+					if o:IsA("JointInstance") or o:IsA("WeldConstraint") then
+						o:Destroy()
+					end
+				end
+				local w = Instance.new("Weld")
+				w.Part0, w.Part1, w.C0 = induk, handle, offset
+				w.Parent = handle
+			end
+		end
+
+		humB.EvaluateStateMachine = false -- agar tabrakan tidak dinyalakan lagi
+		humB.RequiresNeck = false
+		humB.BreakJointsOnDeath = false
+		humB.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		humB.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		local animatorB = humB:FindFirstChildOfClass("Animator") or Instance.new("Animator", humB)
+
+		local bagian = {}
+		for _, o in ipairs(boneka:GetDescendants()) do
+			if o:IsA("BaseScript") then
+				o:Destroy()
+			elseif o:IsA("BasePart") then
+				-- hanya akar yang di-anchor; bagian lain mengikuti lewat sendi
+				o.Anchored = o == akarB
+				o.CanCollide, o.CanQuery, o.CanTouch, o.Massless = false, false, false, true
+				table.insert(bagian, o)
+			end
+		end
+		akarB.Transparency = 1
+		boneka.Name = "DoyAvatarR6"
+
+		local d = { char = char, id = id, boneka = boneka, sembunyi = {} }
+		local trek, aktif, alat = {}, nil, nil
+
+		local function mainkan(nama, laju)
+			if aktif ~= nama then
+				if aktif and trek[aktif] then
+					trek[aktif]:Stop(0.1)
+				end
+				aktif = nama
+				if trek[nama] then
+					trek[nama]:Play(0.1)
+				end
+			end
+			if trek[nama] then
+				trek[nama]:AdjustSpeed(laju or 1)
+			end
+		end
+
+		local function ikuti()
+			local akar = char:FindFirstChild("HumanoidRootPart")
+			local kepala = char:FindFirstChild("Head")
+			if not (akar and kepala) then
+				return
+			end
+			for _, o in ipairs(char:GetDescendants()) do
+				if ((o:IsA("BasePart") and o ~= akar) or o:IsA("Decal")) and not o:FindFirstAncestorOfClass("Tool") then
+					if d.sembunyi[o] == nil then
+						d.sembunyi[o] = o.Transparency
+					end
+					o.Transparency = 1
+				end
+			end
+			local naik = hum.HipHeight + akar.Size.Y / 2 - 3 -- kaki tetap di lantai
+			akarB.CFrame = akar.CFrame * CFrame.new(0, naik, 0)
+
+			local v = akar.AssemblyLinearVelocity
+			local datar = Vector3.new(v.X, 0, v.Z).Magnitude
+			if hum.Sit then
+				mainkan("duduk")
+			elseif hum:GetState() == Enum.HumanoidStateType.Climbing then
+				mainkan("panjat", v.Y / 12)
+			elseif v.Y > 8 then
+				mainkan("lompat")
+			elseif v.Y < -8 then
+				mainkan("jatuh")
+			elseif datar > 0.75 then
+				mainkan("jalan", datar / 14.5)
+			else
+				mainkan("diam")
+			end
+
+			if trek.alat then
+				local pegang = char:FindFirstChildOfClass("Tool") ~= nil
+				if pegang ~= alat then
+					alat = pegang
+					if pegang then
+						trek.alat:Play(0.1)
+					else
+						trek.alat:Stop(0.1)
+					end
+				end
+			end
+
+			-- orang pertama: boneka milik sendiri ikut tak terlihat
+			if p == player then
+				for _, o in ipairs(bagian) do
+					o.LocalTransparencyModifier = kepala.LocalTransparencyModifier
+				end
+			end
+		end
+
+		local akar = char:FindFirstChild("HumanoidRootPart")
+		if akar then
+			akarB.CFrame = akar.CFrame
+		end
+		boneka.Parent = workspace
+		for nama, aset in pairs(ANIM_R6) do
+			local a = Instance.new("Animation")
+			a.AnimationId = "rbxassetid://" .. aset
+			local ok, t = pcall(function()
+				return animatorB:LoadAnimation(a)
+			end)
+			if ok then
+				t.Looped = nama ~= "lompat"
+				t.Priority = nama == "alat" and Enum.AnimationPriority.Action or Enum.AnimationPriority.Core
+				trek[nama] = t
+			end
+		end
+		ikuti()
+		d.kon = RunService.RenderStepped:Connect(ikuti)
+		-- pengaman: tabrakan dimatikan lagi tepat sebelum fisika dihitung
+		d.konFisika = RunService.Stepped:Connect(function()
+			for _, o in ipairs(bagian) do
+				o.CanCollide = false
+			end
+		end)
+		keadaan[p] = d
+		return true
+	end
+
+	local function lepas(p)
+		local d = keadaan[p]
+		keadaan[p] = nil
+		if not d then
+			return
+		end
+		if d.boneka then
+			d.kon:Disconnect()
+			d.konFisika:Disconnect()
+			d.boneka:Destroy()
+			for o, transparan in pairs(d.sembunyi) do
+				if o.Parent then
+					o.Transparency = transparan
+				end
+			end
+			return
+		end
+		for _, o in ipairs(d.baru) do
+			o:Destroy()
+		end
+		lepasBadan(d)
+		if d.char.Parent then
+			for _, o in ipairs(d.lama) do
+				pcall(function()
+					o.Parent = d.char
+				end)
+			end
+			if d.wajah and d.wajah.Parent then
+				d.wajah.Texture, d.wajah.Transparency = d.teksturLama, d.transparanLama
+			end
+		end
+	end
+
+	local function pasangAksesori(char, acc)
+		local handle = acc:FindFirstChild("Handle")
+		if not handle then
+			return
+		end
+		for _, o in ipairs(handle:GetChildren()) do
+			if o:IsA("Weld") then
+				o:Destroy()
+			end
+		end
+		local a0 = handle:FindFirstChildOfClass("Attachment")
+		local a1
+		for _, o in ipairs(char:GetDescendants()) do
+			if a0 and o:IsA("Attachment") and o.Name == a0.Name and not o:FindFirstAncestorOfClass("Accessory") then
+				a1 = o
+				break
+			end
+		end
+		local induk = a1 and a1.Parent or char:FindFirstChild("Head")
+		if not induk then
+			return
+		end
+		handle.Anchored, handle.CanCollide, handle.Massless = false, false, true
+		acc.Parent = char
+		local w = Instance.new("Weld")
+		w.Part0, w.Part1 = induk, handle
+		w.C0 = a1 and a1.CFrame or CFrame.new(0, 0.5, 0)
+		w.C1 = a1 and a0.CFrame or acc.AttachmentPoint
+		w.Parent = handle
+	end
+
+	local function pasang(p, char, id)
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum and hum.RigType == Enum.HumanoidRigType.R15 and avatarR6(id) then
+			return pasangR6(p, char, hum, id)
+		end
+		local model = hum and ambilModel(id, hum.RigType)
+		if not model or p.Character ~= char then
+			return false
+		end
+		local d = { char = char, id = id, baru = {}, lama = {}, badan = {} }
+		for _, o in ipairs(char:GetChildren()) do
+			if bagianAvatar(o) then
+				table.insert(d.lama, o)
+				o.Parent = nil
+			end
+		end
+		-- badan dulu, agar aksesori menempel di posisi yang benar
+		pasangBadan(char, model, d)
+		for _, o in ipairs(model:GetChildren()) do
+			if bagianAvatar(o) then
+				local salinan = o:Clone()
+				if salinan then
+					table.insert(d.baru, salinan)
+					if salinan:IsA("Accessory") then
+						pasangAksesori(char, salinan)
+					else
+						salinan.Parent = char
+					end
+				end
+			end
+		end
+		local head, headBaru = char:FindFirstChild("Head"), model:FindFirstChild("Head")
+		local wajah = head and head:FindFirstChildOfClass("Decal")
+		local wajahBaru = headBaru and headBaru:FindFirstChildOfClass("Decal")
+		if wajah then
+			d.wajah, d.teksturLama, d.transparanLama = wajah, wajah.Texture, wajah.Transparency
+			if wajahBaru then
+				wajah.Texture, wajah.Transparency = wajahBaru.Texture, wajahBaru.Transparency
+			else
+				wajah.Transparency = 1 -- wajah lama jangan menutupi kepala baru
+			end
+		end
+		keadaan[p] = d
+		return true
+	end
+
+	local function perbarui()
+		for p in pairs(keadaan) do
+			if not p.Parent then
+				lepas(p)
+			end
+		end
+		for _, p in ipairs(Players:GetPlayers()) do
+			local char = p.Character
+			local mau
+			if p == player then
+				mau = myId
+			else
+				mau = baca(p)
+			end
+			local d = keadaan[p]
+			if d and (d.char ~= char or d.id ~= mau) then
+				lepas(p)
+				d = nil
+			end
+			if mau and not d and char and char:FindFirstChild("Head") then
+				local ok = pasang(p, char, mau)
+				if p == player and status then
+					status.Text = ok and "Avatar terpasang." or "Gagal memuat avatar."
+				end
+			end
+		end
+	end
+
+	task.spawn(function()
+		while jalan do
+			pcall(kirim)
+			pcall(perbarui)
+			task.wait(1)
+		end
+	end)
+
+	local sk = UI.seksi(HAL.avatar, "Copy Avatar")
+	local kotak = UI.input(sk, "", "Username Roblox")
+	kotak.Size = UDim2.new(1, 0, 0, 34)
+	UI.tambah(sk, kotak)
+	local tCopy = UI.tombol(sk, "Copy avatar", C.aksen, 200, 34)
+	UI.tambah(sk, tCopy)
+	local tReset = UI.tombol(sk, "Kembali ke avatar asli", C.input, 200, 34)
+	UI.tambah(sk, tReset)
+	status = UI.catatan(sk, "Terlihat olehmu dan sesama pengguna script.")
+
+	local function tiru(id)
+		myId = id
+		status.Text = id and "Memuat avatar..." or "Kembali ke avatar asli."
+	end
+
+	tCopy.MouseButton1Click:Connect(function()
+		local nama = kotak.Text:match("^%s*(.-)%s*$")
+		if nama == "" then
+			status.Text = "Isi username dulu."
+			return
+		end
+		status.Text = "Mencari..."
+		task.spawn(function()
+			local ok, id = pcall(function()
+				return Players:GetUserIdFromNameAsync(nama)
+			end)
+			if ok then
+				tiru(id)
+			else
+				status.Text = "Username tidak ditemukan."
+			end
+		end)
+	end)
+	tReset.MouseButton1Click:Connect(function()
+		tiru(nil)
+	end)
+
+	local skP = UI.seksi(HAL.avatar, "Pemain di server ini")
+	local tombolPemain = {}
+	local function tambahPemain(p)
+		if p == player or tombolPemain[p] then
+			return
+		end
+		local b = UI.tombol(skP, p.DisplayName .. "  (@" .. p.Name .. ")", C.input, 0, 32)
+		b.Size = UDim2.new(1, 0, 0, 32)
+		UI.tambah(skP, b)
+		tombolPemain[p] = b
+		b.MouseButton1Click:Connect(function()
+			tiru(p.UserId)
+		end)
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		tambahPemain(p)
+	end
+	local masuk = Players.PlayerAdded:Connect(tambahPemain)
+	local keluar = Players.PlayerRemoving:Connect(function(p)
+		if tombolPemain[p] then
+			tombolPemain[p]:Destroy()
+			tombolPemain[p] = nil
+		end
+	end)
+
+	function UI.bersihkanAvatar()
+		jalan = false
+		myId = nil
+		masuk:Disconnect()
+		keluar:Disconnect()
+		matikanSinyal()
+		for p in pairs(keadaan) do
+			pcall(lepas, p)
+		end
+	end
+end)()
+
+----------------------------------------------------------------
 -- TARIK PENGGUNA (khusus owner)
 -- Owner menyalakan penanda animasi; pengguna lain membacanya, lalu
 -- langsung memindahkan karakternya sendiri ke posisi owner.
@@ -12219,6 +12809,7 @@ do
 
 	-- Free cam: karakter diam, kamera terbang sendiri
 	local freeOn, headOn = false, false
+	local orbitOn, lajuOrbit = false, 30 -- derajat per detik
 	local freeKon, freePos, yaw, pitch = {}, nil, 0, 0
 	local naik, tombolNaik = 0, {}
 	local dianchor = nil
@@ -12227,6 +12818,9 @@ do
 	local function freecam(nyala)
 		if nyala == freeOn then
 			return
+		end
+		if nyala and orbitOn then
+			return false -- matikan orbit dulu
 		end
 		freeOn = nyala
 		local kamera = workspace.CurrentCamera
@@ -12410,6 +13004,78 @@ do
 		end)
 	end
 
+	-- Orbit: kamera berputar mengelilingi karakter
+	local function orbit(nyala)
+		if nyala == orbitOn then
+			return
+		end
+		if nyala and freeOn then
+			return false -- matikan free cam dulu
+		end
+		local kamera = workspace.CurrentCamera
+		local function akar()
+			local char = player.Character
+			return char and char:FindFirstChild("HumanoidRootPart")
+		end
+		if not nyala then
+			orbitOn = false
+			RunService:UnbindFromRenderStep("DoyOrbit")
+			kamera.CameraType = Enum.CameraType.Custom
+			kamera.CameraSubject = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+			return
+		end
+		local root = akar()
+		if not root then
+			return false
+		end
+		orbitOn = true
+		-- mulai dari posisi kamera sekarang agar tidak meloncat
+		local fokus = root.Position + Vector3.new(0, 1.5, 0)
+		local beda = kamera.CFrame.Position - fokus
+		local sudut = math.atan2(beda.X, beda.Z)
+		-- mulai persis dari posisi kamera, lalu bergeser pelan ke jarak yang aman
+		local radius = Vector3.new(beda.X, 0, beda.Z).Magnitude
+		local tinggi = beda.Y
+		local radiusTujuan = math.clamp(radius, 8, 60)
+		local tinggiTujuan = math.clamp(tinggi, 1, 30)
+		local laju = 0 -- mulai dari diam agar tidak tersentak
+		local fokusAntara = fokus
+		local arahAwal = kamera.CFrame.Rotation
+		local campur = 0
+		RunService:BindToRenderStep("DoyOrbit", Enum.RenderPriority.Camera.Value + 1, function(dt)
+			local r = akar()
+			if not r then
+				return
+			end
+			dt = math.min(dt, 1 / 20) -- hindari lompatan saat game patah-patah
+			-- percepatan dan perubahan kecepatan dibuat bertahap
+			laju += (lajuOrbit - laju) * (1 - math.exp(-2.5 * dt))
+			sudut = (sudut + math.rad(laju) * dt) % (math.pi * 2)
+
+			local alfaJarak = 1 - math.exp(-2 * dt)
+			radius += (radiusTujuan - radius) * alfaJarak
+			tinggi += (tinggiTujuan - tinggi) * alfaJarak
+
+			-- dihaluskan dua tahap supaya goyangan langkah dan lompatan tidak terasa
+			local alfaFokus = 1 - math.exp(-8 * dt)
+			fokusAntara = fokusAntara:Lerp(r.Position + Vector3.new(0, 1.5, 0), alfaFokus)
+			fokus = fokus:Lerp(fokusAntara, alfaFokus)
+
+			local posisi = fokus + Vector3.new(math.sin(sudut) * radius, tinggi, math.cos(sudut) * radius)
+			local hasil = CFrame.lookAt(posisi, fokus)
+			-- arah pandang berpindah halus dari arah kamera semula
+			campur = math.min(campur + dt / 0.8, 1)
+			local t = campur * campur * (3 - 2 * campur)
+			kamera.CameraType = Enum.CameraType.Scriptable
+			kamera.CFrame = CFrame.new(posisi) * arahAwal:Lerp(hasil.Rotation, t)
+		end)
+	end
+
+	UI.switch(skK, "Orbit kamera", false, orbit, C.hijau)
+	UI.barisGeser(skK, "Kecepatan orbit", lajuOrbit, 5, 180, "°/dtk", function(v)
+		lajuOrbit = v
+	end)
+
 	UI.switch(skK, "Free cam", false, freecam, C.hijau)
 	UI.switch(skK, "Kamera ikuti gerakan kepala", false, ikutKepala, C.hijau)
 	UI.catatan(skK, "Free cam: WASD atau joystick untuk bergerak, E/Q atau tombol ▲▼ untuk naik turun, tahan klik kanan atau geser layar untuk melihat. Zoom: roda mouse, Z/X, tombol + −, atau cubit layar.")
@@ -12494,6 +13160,7 @@ do
 	function UI.bersihkanEkstra()
 		jamNormal()
 		freecam(false)
+		orbit(false)
 		ikutKepala(false)
 		fovNormal()
 		zoomJauh(false)
@@ -13505,6 +14172,7 @@ local function cleanup()
 	Anim.bersihkan()
 	Sync.bersihkan()
 	UI.bersihkanLogo()
+	pcall(UI.bersihkanAvatar)
 	UI.bersihkanTarik()
 	UI.bersihkanPedang()
 	UI.bersihkanMinta()
