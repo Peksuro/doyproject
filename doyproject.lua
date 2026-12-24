@@ -2500,6 +2500,7 @@ subLogo.Position = UDim2.new(0, 14, 0, 33)
 -- Menu navigasi
 local NAV = {
 	{ key = "beranda", teks = "⌂   Beranda" },
+	{ key = "skrip", teks = "⚡   Anti VCB" },
 	{ key = "emote", teks = "☻   Emote" },
 	{ key = "animasi", teks = "✦   Animasi" },
 	{ key = "grafik", teks = "❄   Grafik" },
@@ -3069,6 +3070,7 @@ HAL.movement = halamanBebas()
 HAL.gerobak = halamanGulir()
 HAL.peta = halamanGulir()
 HAL.hide = halamanBebas()
+HAL.skrip = halamanGulir()
 if WL.owner then
 	HAL.owner = halamanGulir()
 	HAL.whitelist = halamanGulir()
@@ -4883,6 +4885,7 @@ do
 		alat = "server sepi ramai acak rejoin masuk ulang",
 		owner = "tarik pedang",
 		whitelist = "izin daftar",
+		skrip = "anti vcb script execute",
 	}
 	local tombolMenu = {}
 	local bagianGame = nil -- diisi setelah bagian game dibuat
@@ -9491,6 +9494,7 @@ local JUDUL = {
 	pengaturan = "Atur tampilan logo DoyProject",
 	pengguna = "Pengguna DoyProject di server ini",
 	alat = "Server sepi, ramai, acak, atau masuk ulang",
+	skrip = "Jalankan script Anti VCB dari luar",
 	emote = "Cari dan coba emote dari katalog Roblox",
 	animasi = "Cari dan terapkan paket animasi karakter",
 	movement = "Teleport, spectator, sync emote, dan kamera",
@@ -10665,6 +10669,200 @@ do
 		return false
 	end
 
+	local JARAK_DEKAT = 30 -- stud; ubah sesuai selera
+
+	-- kartu nama yang tampil saat dilihat dari dekat
+	local function buatKartu(bb, p, owner)
+		local warna = owner and Color3.fromRGB(255, 205, 70) or Color3.fromRGB(70, 210, 255)
+		local kartu = Instance.new("Frame")
+		kartu.Name = "Kartu"
+		kartu.AnchorPoint = Vector2.new(0.5, 0.5)
+		kartu.Position = UDim2.fromScale(0.5, 0.5)
+		kartu.Size = UDim2.fromOffset(168, 46)
+		kartu.BackgroundColor3 = Color3.fromRGB(14, 14, 16)
+		kartu.BackgroundTransparency = 0.45
+		kartu.Visible = false
+		kartu.Parent = bb
+		Instance.new("UICorner", kartu).CornerRadius = UDim.new(1, 0)
+		local tepi = Instance.new("UIStroke")
+		tepi.Color = Color3.new(1, 1, 1)
+		tepi.Thickness = 1.5
+		tepi.Parent = kartu
+		-- cahaya berputar di garis tepi
+		local putar = Instance.new("UIGradient")
+		putar.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, warna),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(40, 40, 55)),
+			ColorSequenceKeypoint.new(1, warna),
+		})
+		putar.Parent = tepi
+		TweenService:Create(putar, TweenInfo.new(2.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 360 }):Play()
+
+		-- kilau yang menyapu kartu secara berkala
+		local kilau = Instance.new("Frame")
+		kilau.Size = UDim2.fromScale(1, 1)
+		kilau.BackgroundColor3 = Color3.new(1, 1, 1)
+		kilau.BorderSizePixel = 0
+		kilau.Parent = kartu
+		Instance.new("UICorner", kilau).CornerRadius = UDim.new(1, 0)
+		local sapu = Instance.new("UIGradient")
+		sapu.Rotation = 20
+		sapu.Offset = Vector2.new(-1, 0)
+		sapu.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.4, 1),
+			NumberSequenceKeypoint.new(0.5, 0.75),
+			NumberSequenceKeypoint.new(0.6, 1),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		sapu.Parent = kilau
+		TweenService:Create(sapu, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, 1.5), { Offset = Vector2.new(1, 0) }):Play()
+
+		local skala = Instance.new("UIScale")
+		skala.Name = "Skala"
+		skala.Parent = kartu
+
+		local function teks(isi, x, y, w, h, ukuran, font, warnaTeks)
+			local t = Instance.new("TextLabel")
+			t.BackgroundTransparency = 1
+			t.Position = UDim2.fromOffset(x, y)
+			t.Size = UDim2.fromOffset(w, h)
+			t.Text = isi
+			t.TextSize = ukuran
+			t.Font = font
+			t.TextColor3 = warnaTeks
+			t.TextXAlignment = Enum.TextXAlignment.Left
+			t.TextTruncate = Enum.TextTruncate.AtEnd
+			t.Parent = kartu
+			return t
+		end
+
+		local ikon = Instance.new("Frame")
+		ikon.BackgroundTransparency = 1
+		ikon.Position = UDim2.fromOffset(6, 4)
+		ikon.Size = UDim2.fromOffset(38, 38)
+		ikon.Parent = kartu
+		if UI.pasangLogo(ikon, 1) then
+			if owner then
+				ikon.LogoChrome.ImageColor3 = Color3.fromRGB(255, 210, 100)
+			end
+		else
+			-- cadangan bila gambar logo tidak didukung
+			local huruf = Instance.new("TextLabel")
+			huruf.BackgroundTransparency = 1
+			huruf.Size = UDim2.fromScale(1, 1)
+			huruf.Text = "D"
+			huruf.TextSize = 28
+			huruf.Font = Enum.Font.GothamBlack
+			huruf.TextColor3 = warna
+			huruf.Parent = ikon
+		end
+		teks("1\n0\n1\n0", 43, 4, 8, 38, 8, Enum.Font.Code, Color3.fromRGB(110, 110, 118))
+		teks("DOYPROJECT", 57, 7, 100, 17, 14, Enum.Font.GothamBlack, Color3.new(1, 1, 1))
+		teks(p.DisplayName, 57, 24, 100, 15, 12, Enum.Font.Gotham, Color3.fromRGB(190, 190, 196))
+	end
+
+	local LAMA_MUNCUL = 0.9 -- detik
+	local LAMA_HILANG = 0.6 -- detik
+
+	-- tampak = true untuk muncul, false untuk menghilang
+	local function animasiKartu(kartu, tampak)
+		local lama = tampak and LAMA_MUNCUL or LAMA_HILANG
+		local arah = tampak and Enum.EasingDirection.Out or Enum.EasingDirection.In
+		local info = TweenInfo.new(lama, Enum.EasingStyle.Quad, arah)
+
+		local skala = kartu:FindFirstChild("Skala")
+		if skala then
+			local gaya = TweenInfo.new(lama, Enum.EasingStyle.Back, arah)
+			TweenService:Create(skala, gaya, { Scale = tampak and 1 or 0.3 }):Play()
+		end
+		TweenService:Create(kartu, info, { BackgroundTransparency = tampak and 0.45 or 1 }):Play()
+
+		for _, o in ipairs(kartu:GetDescendants()) do
+			if o:IsA("UIStroke") then
+				TweenService:Create(o, info, { Transparency = tampak and 0 or 1 }):Play()
+			elseif o:IsA("ImageLabel") then
+				TweenService:Create(o, info, { ImageTransparency = tampak and 0 or 1 }):Play()
+			elseif o:IsA("TextLabel") then
+				local asli = o:GetAttribute("Asli")
+				if not asli then
+					asli = o.Position
+					o:SetAttribute("Asli", asli)
+				end
+				local geser = asli + UDim2.fromOffset(14, 0)
+				TweenService:Create(o, info, {
+					Position = tampak and asli or geser,
+					TextTransparency = tampak and 0 or 1,
+				}):Play()
+			end
+		end
+	end
+
+	-- posisi awal sebelum animasi muncul pertama kali
+	local function siapkanKartu(kartu)
+		kartu.BackgroundTransparency = 1
+		local skala = kartu:FindFirstChild("Skala")
+		if skala then
+			skala.Scale = 0.3
+		end
+		for _, o in ipairs(kartu:GetDescendants()) do
+			if o:IsA("UIStroke") then
+				o.Transparency = 1
+			elseif o:IsA("ImageLabel") then
+				o.ImageTransparency = 1
+			elseif o:IsA("TextLabel") then
+				o.TextTransparency = 1
+			end
+		end
+	end
+
+	-- ganti tampilan sesuai jarak kamera
+	local function aturJarak(bb)
+		local kamera = workspace.CurrentCamera
+		local kartu = bb:FindFirstChild("Kartu")
+		local bulat = bb:FindFirstChild("Bulat")
+		if not (kamera and kartu and bulat and bb.Adornee) then
+			return
+		end
+		local jarak = (kamera.CFrame.Position - bb.Adornee.Position).Magnitude
+		-- jeda 4 stud agar tidak berkedip di batas jarak
+		local sebelum = bb:GetAttribute("Dekat") == true
+		local dekat = jarak < (sebelum and JARAK_DEKAT + 4 or JARAK_DEKAT)
+		if dekat == sebelum then
+			return
+		end
+		bb:SetAttribute("Dekat", dekat)
+		local nomor = (bb:GetAttribute("Nomor") or 0) + 1
+		bb:SetAttribute("Nomor", nomor)
+
+		local tombol = bb:FindFirstChild("Tombol")
+		if dekat then
+			if not kartu.Visible then
+				siapkanKartu(kartu)
+			end
+			bb.Size = UDim2.fromOffset(176, 80)
+			bulat.Visible = false
+			kartu.Visible = true
+			if tombol then
+				tombol.Size = kartu.Size
+			end
+			animasiKartu(kartu, true)
+		else
+			if tombol then
+				tombol.Size = bulat.Size
+			end
+			animasiKartu(kartu, false)
+			task.delay(LAMA_HILANG, function()
+				-- batal bila sudah didekati lagi selagi animasi berjalan
+				if bb.Parent and bb:GetAttribute("Nomor") == nomor then
+					kartu.Visible = false
+					bulat.Visible = true
+					bb.Size = UDim2.fromOffset(80, 80)
+				end
+			end)
+		end
+	end
+
 	local function buatLogo(p, head)
 		local owner = string.lower(p.Name) == string.lower(WL.OWNER)
 		-- Mirip logo minimize: pengguna bercincin biru, owner bercincin emas
@@ -10679,6 +10877,7 @@ do
 		bb.ResetOnSpawn = false
 
 		local bulat = Instance.new("Frame")
+		bulat.Name = "Bulat"
 		bulat.AnchorPoint = Vector2.new(0.5, 0.5)
 		bulat.Position = UDim2.fromScale(0.5, 0.5)
 		bulat.Size = UDim2.fromOffset(ukuran, ukuran)
@@ -10742,11 +10941,14 @@ do
 		-- pencet logo pengguna lain untuk teleport ke dekatnya
 		if p ~= player then
 			local tombol = Instance.new("TextButton")
-			tombol.Size = UDim2.fromScale(1, 1)
+			tombol.Name = "Tombol"
+			tombol.AnchorPoint = Vector2.new(0.5, 0.5)
+			tombol.Position = UDim2.fromScale(0.5, 0.5)
+			tombol.Size = bulat.Size
 			tombol.BackgroundTransparency = 1
 			tombol.Text = ""
 			tombol.ZIndex = 100
-			tombol.Parent = bulat
+			tombol.Parent = bb
 			tombol.Activated:Connect(function()
 				if UI.bunyi then
 					UI.bunyi()
@@ -10761,7 +10963,9 @@ do
 			end)
 		end
 
+		buatKartu(bb, p, owner)
 		bb.Parent = wadah
+		aturJarak(bb)
 		logoDari[p] = bb
 	end
 
@@ -10799,6 +11003,15 @@ do
 		end
 	end)
 
+	task.spawn(function()
+		while jalan do
+			for _, bb in pairs(logoDari) do
+				pcall(aturJarak, bb)
+			end
+			task.wait(0.15)
+		end
+	end)
+
 	function UI.aturLogo(nyala)
 		sembunyi = nyala
 		pcall(perbarui)
@@ -10824,6 +11037,47 @@ do
 		UI.aturLogo(nyala)
 	end, C.hijau)
 	UI.catatan(sk, "Hanya di layarmu. Pengguna lain tetap melihat semua logo, termasuk logomu.")
+end
+
+----------------------------------------------------------------
+-- HALAMAN: SCRIPT TAMBAHAN (hanya jalan bila ditekan dua kali)
+----------------------------------------------------------------
+do
+	local URL = "https://pastefy.app/qiJA1dKL/raw"
+	local sk = UI.seksi(HAL.skrip, "Anti VCB")
+	local tombol = UI.tombol(sk, "Jalankan script", C.aksen, 200, 34)
+	UI.tambah(sk, tombol)
+	local yakin, sudah = false, false
+	tombol.MouseButton1Click:Connect(function()
+		if sudah then
+			return
+		end
+		if not yakin then
+			yakin = true
+			tombol.Text = "Tekan lagi untuk yakin"
+			task.delay(4, function()
+				if yakin and not sudah then
+					yakin = false
+					tombol.Text = "Jalankan script"
+				end
+			end)
+			return
+		end
+		sudah = true
+		tombol.Text = "Menjalankan..."
+		task.spawn(function()
+			local ok, err = pcall(function()
+				loadstring(game:HttpGet(URL))()
+			end)
+			if ok then
+				tombol.Text = "Sudah dijalankan"
+			else
+				warn("[DoyProject] Script tambahan gagal: " .. tostring(err))
+				tombol.Text = "Gagal, coba lagi"
+				yakin, sudah = false, false
+			end
+		end)
+	end)
 end
 
 ----------------------------------------------------------------
