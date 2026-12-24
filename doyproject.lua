@@ -3358,6 +3358,9 @@ do
 		perbaruiFavEmote()
 		hapusSorotan()
 		setInfo("Emote dipilih: " .. emoteAktif.nama)
+		if UI.previewEmote then
+			UI.previewEmote(emoteAktif)
+		end
 	end
 
 	btnPrev.MouseButton1Click:Connect(function()
@@ -3384,6 +3387,9 @@ do
 		end
 
 		emoteAktif = { nama = item.nama, assetId = item.id }
+		if UI.previewEmote then
+			UI.previewEmote(emoteAktif)
+		end
 		lblEmote.Text = item.nama
 		perbaruiFavEmote()
 		setInfo("Memuat emote: " .. item.nama .. "...")
@@ -3635,6 +3641,9 @@ do
 		strokeA = stroke
 		paketPilih = item
 		perbaruiFavA()
+		if UI.previewAnim then
+			UI.previewAnim(item)
+		end
 		setInfoA("Dipilih: " .. item.nama .. ". Tekan Terapkan.")
 	end
 
@@ -12051,6 +12060,255 @@ end)()
 end)()
 
 ----------------------------------------------------------------
+-- PREVIEW EMOTE & ANIMASI (salinan avatar di samping jendela utama)
+----------------------------------------------------------------
+;(function()
+	local CYAN = C.aksen2
+	local LEBAR = 300
+	local dipilih, boneka, nomor = nil, nil, 0 -- dipilih: "emote" atau "anim"
+
+	local panel = Instance.new("Frame")
+	panel.Name = "PreviewEmote"
+	panel.Size = UDim2.fromOffset(LEBAR, main.AbsoluteSize.Y)
+	panel.BackgroundColor3 = C.bg
+	panel.BackgroundTransparency = 0.25
+	panel.Visible = false
+	panel.Active = true
+	panel.ZIndex = 20
+	panel.Parent = gui
+	Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 14)
+	local tepi = Instance.new("UIStroke")
+	tepi.Color = CYAN
+	tepi.Transparency = 0.3
+	tepi.Parent = panel
+
+	local function teks(isi, y, warna)
+		local t = Instance.new("TextLabel")
+		t.BackgroundTransparency = 1
+		t.Position = UDim2.new(0, 8, 0, y)
+		t.Size = UDim2.new(1, -44, 0, 24)
+		t.Text = isi
+		t.TextSize = 12
+		t.Font = Enum.Font.GothamBold
+		t.TextColor3 = warna
+		t.TextXAlignment = Enum.TextXAlignment.Left
+		t.TextTruncate = Enum.TextTruncate.AtEnd
+		t.ZIndex = 23
+		t.Parent = panel
+		return t
+	end
+	local judul = teks("", 8, C.teks)
+	local status = teks("", 0, C.teks)
+	status.Position = UDim2.new(0, 8, 1, -28)
+
+	local tutup = Instance.new("TextButton")
+	tutup.Size = UDim2.fromOffset(28, 28)
+	tutup.Position = UDim2.new(1, -34, 0, 6)
+	tutup.BackgroundColor3 = C.merah
+	tutup.Text = "X"
+	tutup.TextColor3 = Color3.new(1, 1, 1)
+	tutup.TextSize = 15
+	tutup.Font = Enum.Font.GothamBlack
+	Instance.new("UICorner", tutup).CornerRadius = UDim.new(1, 0)
+	tutup.ZIndex = 23
+	tutup.Parent = panel
+
+	local layar = Instance.new("ViewportFrame")
+	layar.Position = UDim2.fromOffset(6, 40)
+	layar.Size = UDim2.new(1, -12, 1, -72)
+	layar.BackgroundTransparency = 1
+	layar.Ambient = Color3.fromRGB(170, 170, 170)
+	layar.LightColor = Color3.new(1, 1, 1)
+	layar.ZIndex = 21
+	layar.Parent = panel
+	local dunia = Instance.new("WorldModel")
+	dunia.Parent = layar
+	local kamera = Instance.new("Camera")
+	kamera.FieldOfView = 40
+	kamera.CFrame = CFrame.lookAt(Vector3.new(0, 1, 13), Vector3.new(0, 0, 0))
+	kamera.Parent = layar
+	layar.CurrentCamera = kamera
+
+	local function hapus()
+		if boneka then
+			boneka:Destroy()
+			boneka = nil
+		end
+	end
+
+	local function buatBoneka()
+		local char = player.Character
+		if not char then
+			return nil
+		end
+		local lama = char.Archivable
+		char.Archivable = true
+		local b = char:Clone()
+		char.Archivable = lama
+		if not b then
+			return nil
+		end
+		for _, o in ipairs(b:GetDescendants()) do
+			if o:IsA("BaseScript") or o:IsA("Sound") or o:IsA("Tool") or o:IsA("ForceField")
+				or o:IsA("BillboardGui") then
+				o:Destroy()
+			elseif o:IsA("BasePart") then
+				o.Anchored = o.Name == "HumanoidRootPart"
+			end
+		end
+		local hum = b:FindFirstChildOfClass("Humanoid")
+		if hum then
+			hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		end
+		return b
+	end
+
+	-- pasang salinan avatar baru ke panel, kembalikan animator-nya
+	local function siapkan()
+		hapus()
+		boneka = buatBoneka()
+		local hum = boneka and boneka:FindFirstChildOfClass("Humanoid")
+		if not hum then
+			status.Text = "Preview tidak tersedia."
+			return nil
+		end
+		boneka:PivotTo(CFrame.new())
+		boneka.Parent = dunia
+		return hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum), hum
+	end
+
+	local function muatTrek(animator, id)
+		local ok, t = pcall(function()
+			local a = Instance.new("Animation")
+			a.AnimationId = id
+			local trek = animator:LoadAnimation(a)
+			trek.Looped = true
+			trek:Play(0.2)
+			return trek
+		end)
+		return ok and t or nil
+	end
+
+	local function mulai(jenis, nama)
+		dipilih = jenis
+		nomor += 1
+		judul.Text = nama
+		status.Text = "Memuat..."
+		hapus()
+		return nomor
+	end
+
+	function UI.previewEmote(e)
+		if not e or e.kosong then
+			return
+		end
+		local ini = mulai("emote", e.nama)
+		task.spawn(function()
+			local animId = e.animId or (e.assetId and resolveAnimId(e.assetId))
+			if ini ~= nomor then
+				return
+			end
+			local animator, hum = siapkan()
+			if not animator then
+				return
+			end
+			local ok = animId and muatTrek(animator, animId)
+			if hum.RigType ~= Enum.HumanoidRigType.R15 then
+				status.Text = "Preview butuh avatar R15."
+			else
+				status.Text = ok and "Preview emote" or "Animasi tidak bisa dimuat."
+			end
+		end)
+	end
+
+	local URUTAN = {
+		{ "idle", "Diam" }, { "walk", "Jalan" }, { "run", "Lari" }, { "jump", "Lompat" },
+		{ "fall", "Jatuh" }, { "climb", "Panjat" }, { "swim", "Renang" }, { "swimidle", "Mengapung" },
+	}
+
+	function UI.previewAnim(item)
+		local ini = mulai("anim", item.nama)
+		task.spawn(function()
+			local paket = Anim.muat(item.id)
+			if ini ~= nomor then
+				return
+			end
+			if not paket then
+				status.Text = "Paket tidak bisa dimuat."
+				return
+			end
+			local animator, hum = siapkan()
+			if not animator then
+				return
+			end
+			if hum.RigType ~= Enum.HumanoidRigType.R15 then
+				status.Text = "Preview butuh avatar R15."
+				return
+			end
+			local daftar = {}
+			for _, u in ipairs(URUTAN) do
+				local id = paket[u[1]]
+				if u[1] == "idle" then
+					id = paket.idle[1]
+				end
+				if id then
+					table.insert(daftar, { nama = u[2], id = id })
+				end
+			end
+			-- putar bergantian selama paket ini masih dipilih
+			local i, trek = 0, nil
+			while ini == nomor and #daftar > 0 do
+				i = i % #daftar + 1
+				if trek then
+					trek:Stop(0.2)
+				end
+				trek = muatTrek(animator, daftar[i].id)
+				status.Text = daftar[i].nama .. "  (" .. i .. "/" .. #daftar .. ")"
+				task.wait(3)
+			end
+		end)
+	end
+
+	tutup.MouseButton1Click:Connect(function()
+		dipilih = nil
+		nomor += 1
+		hapus()
+	end)
+
+	-- ikuti posisi jendela utama
+	local kon = RunService.RenderStepped:Connect(function()
+		local tampak = main.Visible
+			and ((dipilih == "emote" and HAL.emote.Visible) or (dipilih == "anim" and HAL.animasi.Visible))
+		panel.Visible = tampak
+		if not tampak then
+			return
+		end
+		local pos = main.AbsolutePosition - gui.AbsolutePosition
+		local layarW = gui.AbsoluteSize.X
+		local x = pos.X + main.AbsoluteSize.X + 10
+		if x + LEBAR > layarW then
+			-- tidak muat di kanan: pindah ke kiri, atau menempel di tepi layar
+			x = pos.X - LEBAR - 10
+			if x < 0 then
+				x = layarW - LEBAR - 4
+			end
+		end
+		panel.Position = UDim2.fromOffset(x, pos.Y)
+		panel.Size = UDim2.fromOffset(LEBAR, main.AbsoluteSize.Y) -- setinggi jendela utama
+		if boneka and boneka.Parent then
+			-- menghadap kamera sambil berayun pelan
+			boneka:PivotTo(CFrame.Angles(0, math.pi + math.sin(os.clock() * 0.5) * 0.6, 0))
+		end
+	end)
+
+	function UI.bersihkanPreview()
+		kon:Disconnect()
+		hapus()
+		panel:Destroy()
+	end
+end)()
+
+----------------------------------------------------------------
 -- TARIK PENGGUNA (khusus owner)
 -- Owner menyalakan penanda animasi; pengguna lain membacanya, lalu
 -- langsung memindahkan karakternya sendiri ke posisi owner.
@@ -14555,6 +14813,7 @@ local function cleanup()
 	pcall(UI.bersihkanAvatar)
 	pcall(UI.bersihkanMusik)
 	pcall(UI.bersihkanSpotify)
+	pcall(UI.bersihkanPreview)
 	UI.bersihkanTarik()
 	UI.bersihkanPedang()
 	UI.bersihkanMinta()
