@@ -3301,7 +3301,7 @@ do
 
 	local boxCari, btnCari, btnFavList, btnFavTambah = UI.barisCari(hal, "Cari emote / ID asset")
 	local hasilFrame = UI.grid(hal, 42, 74)
-	local info = UI.info(hal, "Cari emote atau pilih bawaan dengan < >.")
+	local info = UI.info(hal, "Cari emote, lalu ketuk kartunya.")
 	local aksi = UI.barisAksi(hal)
 
 	local btnPrev = UI.tombol(aksi, "<", C.input, 32, 34)
@@ -3324,6 +3324,13 @@ do
 	btnCoba.Position = UDim2.new(1, -126, 0, 0)
 	local btnStop = UI.tombol(aksi, "Stop", C.merah, 60, 34)
 	btnStop.Position = UDim2.new(1, -60, 0, 0)
+
+	-- baris bawah hanya menampilkan Coba dan Stop
+	btnPrev.Visible, lblEmote.Visible, btnNext.Visible = false, false, false
+	btnCoba.Position = UDim2.new(0, 0, 0, 0)
+	btnCoba.Size = UDim2.new(0.5, -3, 1, 0)
+	btnStop.Position = UDim2.new(0.5, 3, 0, 0)
+	btnStop.Size = UDim2.new(0.5, -3, 1, 0)
 
 	local function setInfo(teks)
 		info.Text = teks
@@ -11062,6 +11069,7 @@ end
 do
 	local URL = "https://pastefy.app/qiJA1dKL/raw"
 	local sk = UI.seksi(HAL.skrip, "Anti VCB")
+	UI.catatan(sk, "Nyalakan mic terlebih dahulu sebelum mengaktifkan, lalu tunggu beberapa saat hingga mic muncul kembali.")
 	local tombol = UI.tombol(sk, "Jalankan script", C.aksen, 200, 34)
 	UI.tambah(sk, tombol)
 	local yakin, sudah = false, false
@@ -14729,6 +14737,25 @@ do
 	if tutup.SoundId == bukaLagi.SoundId then
 		tutup.PlaybackSpeed, bukaLagi.PlaybackSpeed = 0.7, 1.3
 	end
+	-- suara pembuka: empat nada naik, sekali setiap script dijalankan
+	do
+		local nada = {}
+		for i, hz in ipairs({ 523, 659, 784, 1047 }) do
+			local terakhir = i == 4
+			nada[i] = buatSuara("buka" .. i, hz, 0, terakhir and 15000 or 4000, terakhir and 6 or 14, 0.5)
+		end
+		task.spawn(function()
+			task.wait(0.3) -- beri waktu suara dimuat
+			for _, suara in ipairs(nada) do
+				if not suara.Parent then
+					return
+				end
+				suara:Play()
+				task.wait(0.12)
+			end
+		end)
+	end
+
 	function UI.bunyiJendela(mengecil)
 		if nyala then
 			game:GetService("SoundService"):PlayLocalSound(mengecil and tutup or bukaLagi)
