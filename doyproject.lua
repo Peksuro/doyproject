@@ -40,7 +40,7 @@ local player = Players.LocalPlayer
 ----------------------------------------------------------------
 do
 	-- ISI LAGU DI SINI: angka ID audio Roblox (mis. "123456789") atau link .mp3
-	local LAGU_LOADING = ""
+	local LAGU_LOADING = "9043887091"
 	local LAMA_MINIMAL = 5 -- detik
 
 	local TS = game:GetService("TweenService")
@@ -56,7 +56,11 @@ do
 	end
 
 	local latar = Instance.new("CanvasGroup")
-	latar.Size = UDim2.fromScale(1, 1)
+	latar.AnchorPoint = Vector2.new(0.5, 0.5)
+	latar.Position = UDim2.fromScale(0.5, 0.5)
+	latar.Size = UDim2.fromOffset(280, 150)
+	Instance.new("UICorner", latar).CornerRadius = UDim.new(0, 12)
+	Instance.new("UIScale", latar).Scale = 0.85
 	latar.BackgroundColor3 = Color3.fromRGB(12, 12, 15)
 	latar.BorderSizePixel = 0
 	latar.Parent = layar
