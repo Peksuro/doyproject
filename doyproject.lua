@@ -10775,6 +10775,12 @@ do
 			end
 		end
 		if hapusSemua or sembunyi then
+			-- buang juga logo sisa (misalnya dari eksekusi script sebelumnya)
+			for _, o in ipairs(wadah:GetChildren()) do
+				if o.Name == NAMA_GUI then
+					o:Destroy()
+				end
+			end
 			return
 		end
 		for _, p in ipairs(Players:GetPlayers()) do
