@@ -2502,6 +2502,7 @@ local NAV = {
 	{ key = "beranda", teks = "⌂   Beranda" },
 	{ key = "skrip", teks = "⚡   Anti VCB" },
 	{ key = "emote", teks = "☻   Emote" },
+	{ key = "musik", teks = "♫   Musik" },
 	{ key = "avatar", teks = "👕  Copy Avatar" },
 	{ key = "animasi", teks = "✦   Animasi" },
 	{ key = "grafik", teks = "❄   Grafik" },
@@ -3073,6 +3074,7 @@ HAL.peta = halamanGulir()
 HAL.hide = halamanBebas()
 HAL.skrip = halamanGulir()
 HAL.avatar = halamanGulir()
+HAL.musik = halamanGulir()
 if WL.owner then
 	HAL.owner = halamanGulir()
 	HAL.whitelist = halamanGulir()
@@ -4888,6 +4890,7 @@ do
 		owner = "tarik pedang",
 		whitelist = "izin daftar",
 		avatar = "copy avatar baju skin tiru",
+		musik = "musik lagu spotify playlist",
 		skrip = "anti vcb script execute",
 	}
 	local tombolMenu = {}
@@ -9498,6 +9501,7 @@ local JUDUL = {
 	pengguna = "Pengguna DoyProject di server ini",
 	alat = "Server sepi, ramai, acak, atau masuk ulang",
 	avatar = "Tiru avatar pemain lain",
+	musik = "Putar lagu dan atur playlist",
 	skrip = "Jalankan script Anti VCB dari luar",
 	emote = "Cari dan coba emote dari katalog Roblox",
 	animasi = "Cari dan terapkan paket animasi karakter",
@@ -10673,7 +10677,7 @@ do
 		return false
 	end
 
-	local JARAK_DEKAT = 30 -- stud; ubah sesuai selera
+	local JARAK_DEKAT = 15 -- stud; ubah sesuai selera
 
 	-- kartu nama yang tampil saat dilihat dari dekat
 	local function buatKartu(bb, p, owner)
@@ -11667,6 +11671,382 @@ end
 		for p in pairs(keadaan) do
 			pcall(lepas, p)
 		end
+	end
+end)()
+
+----------------------------------------------------------------
+-- MUSIK (hanya terdengar di perangkat sendiri)
+----------------------------------------------------------------
+;(function()
+	local Http = game:GetService("HttpService")
+	local BERKAS = "DoyProject_musik.json"
+	local daftar = {} -- { judul, sumber }  sumber = ID audio Roblox atau link mp3
+	pcall(function()
+		if isfile and isfile(BERKAS) then
+			daftar = Http:JSONDecode(readfile(BERKAS))
+		end
+	end)
+	local function simpan()
+		pcall(function()
+			writefile(BERKAS, Http:JSONEncode(daftar))
+		end)
+	end
+
+	local lagu = Instance.new("Sound")
+	lagu.Name = "DoyMusik"
+	lagu.Volume = 0.5
+	lagu.Parent = game:GetService("SoundService")
+
+	local kini, acak, ulang, jalan, nomor = 0, false, false, true, 0
+	local judul, waktu, isiBar, tMain, gambarDaftar
+
+	local function idAudio(sumber)
+		if sumber:match("^https?://") then
+			assert(getcustomasset and writefile, "executor ini tidak mendukung link mp3")
+			local data = game:HttpGet(sumber)
+			local nama = "DoyProject_lagu_" .. #data .. ".mp3"
+			writefile(nama, data)
+			return getcustomasset(nama)
+		end
+		return "rbxassetid://" .. sumber
+	end
+
+	local function putar(i)
+		local l = daftar[i]
+		if not l then
+			return
+		end
+		kini = i
+		nomor += 1
+		local punyaku = nomor
+		lagu:Stop()
+		judul.Text = "Memuat: " .. l.judul
+		gambarDaftar()
+		task.spawn(function()
+			local ok, aset = pcall(idAudio, l.sumber)
+			if punyaku ~= nomor or not jalan then
+				return
+			end
+			if not ok then
+				judul.Text = "Gagal memuat: " .. l.judul
+				return
+			end
+			lagu.SoundId = aset
+			lagu.TimePosition = 0
+			lagu:Play()
+			judul.Text = l.judul
+			tMain.Text = "Jeda"
+		end)
+	end
+
+	local function geser(arah)
+		if #daftar == 0 then
+			return
+		end
+		if acak and #daftar > 1 then
+			local i = math.random(#daftar - 1)
+			putar(i >= kini and i + 1 or i)
+		else
+			putar((kini - 1 + arah) % #daftar + 1)
+		end
+	end
+
+	local function tombol(induk, teks, warna)
+		local b = UI.tombol(induk, teks, warna or C.input, 200, 32)
+		b.Size = UDim2.new(1, 0, 0, 32)
+		UI.tambah(induk, b)
+		return b
+	end
+
+	-- sedang diputar
+	local sk = UI.seksi(HAL.musik, "Sedang diputar")
+	judul = UI.catatan(sk, "Belum ada lagu.")
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.new(1, 0, 0, 6)
+	bar.BackgroundColor3 = C.input
+	bar.BorderSizePixel = 0
+	UI.tambah(sk, bar)
+	isiBar = Instance.new("Frame")
+	isiBar.Size = UDim2.new(0, 0, 1, 0)
+	isiBar.BackgroundColor3 = C.hijau
+	isiBar.BorderSizePixel = 0
+	isiBar.Parent = bar
+	waktu = UI.catatan(sk, "0:00 / 0:00")
+	tMain = tombol(sk, "Putar", C.aksen)
+	local tMundur = tombol(sk, "Sebelumnya")
+	local tMaju = tombol(sk, "Berikutnya")
+	UI.switch(sk, "Acak", false, function(v)
+		acak = v
+	end, C.hijau)
+	UI.switch(sk, "Ulangi lagu", false, function(v)
+		ulang = v
+	end, C.hijau)
+	UI.barisGeser(sk, "Volume", 50, 0, 100, "%", function(v)
+		lagu.Volume = v / 100
+	end)
+
+	tMain.MouseButton1Click:Connect(function()
+		if lagu.IsPlaying then
+			lagu:Pause()
+			tMain.Text = "Putar"
+		elseif lagu.IsPaused then
+			lagu:Resume()
+			tMain.Text = "Jeda"
+		else
+			putar(math.max(kini, 1))
+		end
+	end)
+	tMundur.MouseButton1Click:Connect(function()
+		geser(-1)
+	end)
+	tMaju.MouseButton1Click:Connect(function()
+		geser(1)
+	end)
+	lagu.Ended:Connect(function()
+		if ulang then
+			putar(kini)
+		else
+			geser(1)
+		end
+	end)
+
+	local function tambahLagu(nama, sumber)
+		table.insert(daftar, { judul = nama, sumber = sumber })
+		simpan()
+		gambarDaftar()
+	end
+
+	-- cari di katalog audio Roblox
+	local skC = UI.seksi(HAL.musik, "Cari lagu")
+	local kotakCari = UI.input(skC, "", "Judul atau artis")
+	kotakCari.Size = UDim2.new(1, 0, 0, 34)
+	UI.tambah(skC, kotakCari)
+	local tCari = tombol(skC, "Cari", C.aksen)
+	local infoCari = UI.catatan(skC, "Tekan hasil untuk menambahkan ke playlist.")
+	local hasil = {}
+	tCari.MouseButton1Click:Connect(function()
+		infoCari.Text = "Mencari..."
+		task.spawn(function()
+			local ok, isi = pcall(function()
+				local q = Instance.new("AudioSearchParams")
+				q.SearchKeyword = kotakCari.Text
+				return game:GetService("AssetService"):SearchAudio(q):GetCurrentPage()
+			end)
+			for _, b in ipairs(hasil) do
+				b:Destroy()
+			end
+			table.clear(hasil)
+			if not ok then
+				infoCari.Text = "Pencarian tidak didukung di sini. Tambahkan lewat ID."
+				return
+			end
+			infoCari.Text = #isi == 0 and "Tidak ada hasil." or "Tekan hasil untuk menambahkan ke playlist."
+			for i = 1, math.min(#isi, 10) do
+				local a = isi[i]
+				local nama = tostring(a.Title) .. " - " .. tostring(a.Artist or "?")
+				local b = tombol(skC, "+ " .. nama)
+				b.TextTruncate = Enum.TextTruncate.AtEnd
+				b.MouseButton1Click:Connect(function()
+					tambahLagu(nama, tostring(a.Id))
+					putar(#daftar)
+				end)
+				hasil[i] = b
+			end
+		end)
+	end)
+
+	-- tambah manual
+	local skT = UI.seksi(HAL.musik, "Tambah lagu")
+	local kotakNama = UI.input(skT, "", "Judul lagu")
+	kotakNama.Size = UDim2.new(1, 0, 0, 34)
+	UI.tambah(skT, kotakNama)
+	local kotakSumber = UI.input(skT, "", "ID audio Roblox atau link .mp3")
+	kotakSumber.Size = UDim2.new(1, 0, 0, 34)
+	UI.tambah(skT, kotakSumber)
+	local tTambah = tombol(skT, "Tambahkan", C.aksen)
+	tTambah.MouseButton1Click:Connect(function()
+		local sumber = kotakSumber.Text:match("^%s*(.-)%s*$")
+		if not (sumber:match("^%d+$") or sumber:match("^https?://")) then
+			kotakSumber.Text = ""
+			return
+		end
+		tambahLagu(kotakNama.Text ~= "" and kotakNama.Text or sumber, sumber)
+		kotakNama.Text, kotakSumber.Text = "", ""
+	end)
+
+	-- playlist
+	local skP = UI.seksi(HAL.musik, "Playlist")
+	local tHapus = tombol(skP, "Hapus lagu yang dipilih")
+	local baris = {}
+	function gambarDaftar()
+		for _, b in ipairs(baris) do
+			b:Destroy()
+		end
+		table.clear(baris)
+		for i, l in ipairs(daftar) do
+			local b = tombol(skP, l.judul, i == kini and C.hijau or C.input)
+			b.TextTruncate = Enum.TextTruncate.AtEnd
+			b.MouseButton1Click:Connect(function()
+				putar(i)
+			end)
+			baris[i] = b
+		end
+	end
+	tHapus.MouseButton1Click:Connect(function()
+		if daftar[kini] then
+			table.remove(daftar, kini)
+			kini = 0
+			nomor += 1
+			lagu:Stop()
+			judul.Text = "Belum ada lagu."
+			tMain.Text = "Putar"
+			simpan()
+			gambarDaftar()
+		end
+	end)
+	gambarDaftar()
+
+	local function menit(t)
+		return string.format("%d:%02d", math.floor(t / 60), math.floor(t % 60))
+	end
+	task.spawn(function()
+		while jalan do
+			local panjang = lagu.TimeLength
+			isiBar.Size = UDim2.new(panjang > 0 and math.clamp(lagu.TimePosition / panjang, 0, 1) or 0, 0, 1, 0)
+			waktu.Text = menit(lagu.TimePosition) .. " / " .. menit(panjang)
+			task.wait(0.25)
+		end
+	end)
+
+	function UI.bersihkanMusik()
+		jalan = false
+		lagu:Destroy()
+	end
+end)()
+
+----------------------------------------------------------------
+-- SPOTIFY REMOTE (mengendalikan aplikasi Spotify milik sendiri)
+-- Token hanya disimpan di memori, tidak ditulis ke file.
+----------------------------------------------------------------
+;(function()
+	local Http = game:GetService("HttpService")
+	local minta = request or http_request or (syn and syn.request)
+	local token, jalan, bermain = nil, true, false
+
+	local sk = UI.seksi(HAL.musik, "Spotify Remote")
+	local info = UI.catatan(sk, "Tempel access token Spotify (butuh Premium).")
+	local kotak = UI.input(sk, "", "Access token")
+	kotak.Size = UDim2.new(1, 0, 0, 34)
+	UI.tambah(sk, kotak)
+
+	local function tombol(teks, warna)
+		local b = UI.tombol(sk, teks, warna or C.input, 200, 32)
+		b.Size = UDim2.new(1, 0, 0, 32)
+		UI.tambah(sk, b)
+		return b
+	end
+	local tSambung = tombol("Sambungkan", C.hijau)
+	local tMain = tombol("Putar / Jeda")
+	local tMundur = tombol("Sebelumnya")
+	local tMaju = tombol("Berikutnya")
+	local tPutus = tombol("Putuskan")
+
+	local function api(metode, jalur)
+		if not token then
+			info.Text = "Belum tersambung."
+			return
+		end
+		if not minta then
+			info.Text = "Executor ini tidak mendukung request()."
+			return
+		end
+		local ok, res = pcall(minta, {
+			Url = "https://api.spotify.com/v1/me/player" .. jalur,
+			Method = metode,
+			Headers = { Authorization = "Bearer " .. token },
+			Body = metode ~= "GET" and "" or nil,
+		})
+		if not ok then
+			info.Text = "Gagal menghubungi Spotify."
+			return
+		end
+		local kode = res.StatusCode
+		if kode == 401 then
+			token = nil
+			info.Text = "Token kedaluwarsa. Tempel token baru."
+		elseif kode == 403 then
+			info.Text = "Ditolak Spotify (cek Premium dan izin token)."
+		elseif kode == 404 then
+			info.Text = "Buka Spotify dan putar lagu dulu di HP/PC."
+		elseif kode == 429 then
+			info.Text = "Terlalu sering. Tunggu sebentar."
+		elseif kode >= 400 then
+			info.Text = "Error Spotify " .. kode
+		else
+			return res
+		end
+	end
+
+	local function segarkan()
+		local res = api("GET", "/currently-playing")
+		if not res then
+			return
+		end
+		if res.StatusCode == 204 or res.Body == "" then
+			bermain = false
+			info.Text = "Tidak ada lagu yang diputar."
+			return
+		end
+		local ok, data = pcall(Http.JSONDecode, Http, res.Body)
+		if ok and data.item then
+			bermain = data.is_playing
+			local artis = data.item.artists and data.item.artists[1]
+			info.Text = (bermain and "▶ " or "⏸ ") .. data.item.name .. (artis and (" - " .. artis.name) or "")
+		end
+	end
+
+	local function perintah(metode, jalur)
+		task.spawn(function()
+			if api(metode, jalur) then
+				task.wait(0.6)
+				segarkan()
+			end
+		end)
+	end
+
+	tSambung.MouseButton1Click:Connect(function()
+		local isi = kotak.Text:gsub("%s", "")
+		if isi ~= "" then
+			token = isi
+			kotak.Text = "" -- jangan tampilkan token di layar
+			task.spawn(segarkan)
+		end
+	end)
+	tMain.MouseButton1Click:Connect(function()
+		perintah("PUT", bermain and "/pause" or "/play")
+	end)
+	tMundur.MouseButton1Click:Connect(function()
+		perintah("POST", "/previous")
+	end)
+	tMaju.MouseButton1Click:Connect(function()
+		perintah("POST", "/next")
+	end)
+	tPutus.MouseButton1Click:Connect(function()
+		token = nil
+		info.Text = "Sambungan diputus."
+	end)
+
+	task.spawn(function()
+		while jalan do
+			task.wait(5)
+			if token and jalan then
+				pcall(segarkan)
+			end
+		end
+	end)
+
+	function UI.bersihkanSpotify()
+		jalan, token = false, nil
 	end
 end)()
 
@@ -14173,6 +14553,8 @@ local function cleanup()
 	Sync.bersihkan()
 	UI.bersihkanLogo()
 	pcall(UI.bersihkanAvatar)
+	pcall(UI.bersihkanMusik)
+	pcall(UI.bersihkanSpotify)
 	UI.bersihkanTarik()
 	UI.bersihkanPedang()
 	UI.bersihkanMinta()
