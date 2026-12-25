@@ -1398,7 +1398,7 @@ do
 		for _, tt in ipairs(tAnimator:GetPlayingAnimationTracks()) do
 			local anim = tt.Animation
 			local id = anim and angkaId(anim.AnimationId)
-			if id and not kecuali[id] and tt.IsPlaying and math.abs(tt.Speed - 0.0137) > 0.0005 and math.abs(tt.Speed - 0.0263) > 0.0005 and math.abs(tt.Speed - 0.0173) > 0.0005 and not (tt.Speed >= 4 and tt.Speed < 5) and not (tt.Speed >= 8 and tt.Speed < 9) and not (tt.Speed > 1.99 and (id == "507770453" or id == "128853357")) then
+			if id and not kecuali[id] and tt.IsPlaying and not (tt.Speed > 0.02 and tt.Speed < 0.06) and math.abs(tt.Speed - 0.0137) > 0.0005 and math.abs(tt.Speed - 0.0263) > 0.0005 and math.abs(tt.Speed - 0.0173) > 0.0005 and not (tt.Speed >= 4 and tt.Speed < 5) and not (tt.Speed >= 8 and tt.Speed < 9) and not (tt.Speed > 1.99 and (id == "507770453" or id == "128853357")) then
 				sedangMain[tt] = true
 				local saya = cermin[tt]
 				if not saya then
@@ -2738,6 +2738,7 @@ local NAV = {
 	{ key = "larp", teks = "♦   Larping" },
 	{ key = "alat", teks = "🌐   Server" },
 }
+table.insert(NAV, { key = "pedang", teks = "⚔   Pedang" })
 if WL.owner then
 	table.insert(NAV, { key = "owner", teks = "♛   Owner" })
 	table.insert(NAV, { key = "whitelist", teks = "★   Whitelist" })
@@ -3301,6 +3302,7 @@ HAL.hide = halamanBebas()
 HAL.skrip = halamanGulir()
 HAL.avatar = halamanGulir()
 HAL.musik = halamanGulir()
+HAL.pedang = halamanGulir()
 if WL.owner then
 	HAL.owner = halamanGulir()
 	HAL.whitelist = halamanGulir()
@@ -5118,7 +5120,8 @@ do
 		hide = "sembunyikan avatar pemain",
 		pengguna = "user sc script",
 		alat = "server sepi ramai acak rejoin masuk ulang",
-		owner = "tarik pedang",
+		owner = "tarik senjata sniper scope",
+		pedang = "sword tebas senjata",
 		whitelist = "izin daftar",
 		avatar = "copy avatar baju skin tiru",
 		musik = "musik lagu spotify playlist",
@@ -9992,7 +9995,8 @@ local JUDUL = {
 	gerobak = "Cari, duduk, dan kendalikan grobak",
 	peta = "Pegang peta dan lihat lokasimu",
 	hide = "Sembunyikan avatar pemain lain",
-	owner = "Tarik pemain dan pedang (khusus owner)",
+	owner = "Tarik pemain dan senjata (khusus owner)",
+	pedang = "Pedang untuk semua pengguna DoyProject",
 	whitelist = "Kelola pengguna yang diizinkan (khusus owner)",
 }
 local tabAktif = nil
@@ -13606,24 +13610,15 @@ do
 end
 
 ----------------------------------------------------------------
--- PEDANG OWNER
--- Pedang dibuat lokal di tiap pengguna script, jadi pemain lain tidak
+-- PEDANG (semua pengguna script)
+-- Pedang dibuat lokal di tiap pengguna script, jadi pemain tanpa script tidak
 -- melihatnya. Pengguna yang terkena tebasan mementalkan dirinya sendiri.
 ----------------------------------------------------------------
 ;(function()
 	local KODE_PEGANG, KODE_TEBAS = 0.0211, 0.0239
 	local JARAK = 11
 	local jalan = true
-	local pedang, las, tanganLama = nil, nil, nil
-	local tadiTebas = false
-
-	local function cariOwner()
-		for _, p in ipairs(Players:GetPlayers()) do
-			if string.lower(p.Name) == string.lower(WL.OWNER) then
-				return p
-			end
-		end
-	end
+	local milik = {} -- [Player] = { model, tangan, tadiTebas }
 
 	local function humDari(p)
 		return p.Character and p.Character:FindFirstChildOfClass("Humanoid")
@@ -13642,18 +13637,18 @@ end
 		return false
 	end
 
-	local function hapusPedang()
-		if pedang then
-			pedang:Destroy()
+	local function hapusPedang(p)
+		local d = milik[p]
+		if d and d.model then
+			d.model:Destroy()
+			d.model, d.tangan = nil, nil
 		end
-		pedang, las, tanganLama = nil, nil, nil
 	end
 
 	local C0_DIAM = CFrame.new(0, -0.2, 0) * CFrame.Angles(math.rad(-90), 0, 0)
 
 	local function buatPedang(tangan)
-		hapusPedang()
-		pedang = Instance.new("Model")
+		local pedang = Instance.new("Model")
 		pedang.Name = "DoyPedang"
 		local function bagian(ukuran, warna, bahan)
 			local b = Instance.new("Part")
@@ -13690,19 +13685,16 @@ end
 		jejak.LightEmission = 1
 		jejak.Enabled = false
 		jejak.Parent = bilah
-		las = Instance.new("Weld")
+		local las = Instance.new("Weld")
 		las.Part0 = tangan
 		las.Part1 = gagang
 		las.C0 = C0_DIAM
 		las.Parent = gagang
 		pedang.Parent = workspace
-		tanganLama = tangan
+		return pedang
 	end
 
-	local function ayun()
-		if not las then
-			return
-		end
+	local function ayun(pedang)
 		local jejak = pedang and pedang:FindFirstChild("Jejak", true)
 		if jejak then
 			jejak.Enabled = true
@@ -13714,10 +13706,10 @@ end
 		end
 	end
 
-	local function terpental(owner)
+	local function terpental(penyerang)
 		local hum = humDari(player)
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-		local asal = owner.Character and owner.Character:FindFirstChild("HumanoidRootPart")
+		local asal = penyerang.Character and penyerang.Character:FindFirstChild("HumanoidRootPart")
 		if not (hum and root and asal) or hum.Health <= 0 then
 			return
 		end
@@ -13740,28 +13732,45 @@ end
 		end)
 	end
 
+	local function pantau(p)
+		local d = milik[p]
+		if not d then
+			d = {}
+			milik[p] = d
+		end
+		local char = p.Character
+		local tangan = char and (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm"))
+		local hum = humDari(p)
+		if tangan and hum and hum.Health > 0 and adaKode(p, KODE_PEGANG) then
+			if tangan ~= d.tangan or not d.model or not d.model.Parent then
+				hapusPedang(p)
+				d.model, d.tangan = buatPedang(tangan), tangan
+			end
+		else
+			hapusPedang(p)
+		end
+		local tebas = d.model ~= nil and adaKode(p, KODE_TEBAS)
+		if tebas and not d.tadiTebas then
+			ayun(d.model)
+			if p ~= player then
+				terpental(p)
+			end
+		end
+		d.tadiTebas = tebas
+	end
+
 	task.spawn(function()
 		while jalan do
-			pcall(function()
-				local owner = cariOwner()
-				local char = owner and owner.Character
-				local tangan = char and (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm"))
-				if tangan and adaKode(owner, KODE_PEGANG) then
-					if tangan ~= tanganLama or not pedang or not pedang.Parent then
-						buatPedang(tangan)
-					end
-				else
-					hapusPedang()
+			for _, p in ipairs(Players:GetPlayers()) do
+				pcall(pantau, p)
+			end
+			-- bersihkan pedang pemain yang sudah keluar
+			for p in pairs(milik) do
+				if not p.Parent then
+					hapusPedang(p)
+					milik[p] = nil
 				end
-				local tebas = owner ~= nil and adaKode(owner, KODE_TEBAS)
-				if tebas and not tadiTebas then
-					ayun()
-					if owner ~= player then
-						terpental(owner)
-					end
-				end
-				tadiTebas = tebas
-			end)
+			end
 			task.wait(0.1)
 		end
 	end)
@@ -13925,11 +13934,9 @@ end
 		end
 	end
 
-	if WL.owner then
-		local sk = UI.seksi(HAL.owner, "Pedang")
-		local nyala = false
+	do
+		local sk = UI.seksi(HAL.pedang, "Pedang")
 		UI.switch(sk, "Pegang pedang", false, function(v)
-			nyala = v
 			simpan()
 			if not v then
 				return
@@ -13966,14 +13973,553 @@ end
 		end)
 		status = UI.catatan(sk, "Emote tebasan dicari saat pedang dipegang.")
 		UI.catatan(sk, "Tekan F atau tombol Tebas. Pengguna script di depanmu akan terpental. Setelah respawn, matikan lalu nyalakan lagi.")
+		UI.catatan(sk, "Kamu bisa terpental atau terjatuh oleh pedang dan senjata pengguna lain.")
 	end
 
 	function UI.bersihkanPedang()
 		jalan = false
 		simpan()
 		hentikan(sinyalTebas)
-		hapusPedang()
+		for p in pairs(milik) do
+			hapusPedang(p)
+		end
 	end
+end)()
+
+----------------------------------------------------------------
+-- SENJATA OWNER (sniper)
+-- Hanya akun owner yang bisa memakai. Model, pose lengan, dan peluru dibuat
+-- lokal di tiap pengguna script berdasarkan animasi penanda milik owner.
+----------------------------------------------------------------
+;(function()
+	-- kode pegang = dasar + (sudut tembak + 80) * 0.0001, jadi 0.040 - 0.056
+	local DASAR_PEGANG, KODE_TEMBAK, KODE_SCOPE = 0.040, 0.0339, 0.0361
+	local JANGKAUAN, JEDA = 600, 0.9
+	local jalan = true
+	local model, tanganLama, tadiTembak = nil, nil, false
+	local pemegang = nil -- { char, sudut, scope }
+	local koneksi = {}
+
+	local function humDari(p)
+		return p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+	end
+
+	local function cariOwner()
+		for _, p in ipairs(Players:GetPlayers()) do
+			if string.lower(p.Name) == string.lower(WL.OWNER) then
+				return p
+			end
+		end
+	end
+
+	-- kembalikan: sudut tembak (nil bila tidak memegang), menembak, scope
+	local function baca(p)
+		local hum = humDari(p)
+		local animator = hum and hum:FindFirstChildOfClass("Animator")
+		local sudut, tembak, scope = nil, false, false
+		if animator and hum.Health > 0 then
+			for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+				local v = t.Speed
+				if v > 0.03995 and v < 0.05605 then
+					sudut = math.floor((v - DASAR_PEGANG) / 0.0001 + 0.5) - 80
+				elseif math.abs(v - KODE_TEMBAK) < 0.0005 then
+					tembak = true
+				elseif math.abs(v - KODE_SCOPE) < 0.0005 then
+					scope = true
+				end
+			end
+		end
+		return sudut, tembak, scope
+	end
+
+	local function arahDari(root, sudut)
+		local depan = root.CFrame.LookVector
+		depan = Vector3.new(depan.X, 0, depan.Z)
+		if depan.Magnitude < 0.01 then
+			depan = Vector3.new(0, 0, -1)
+		end
+		local r = math.rad(sudut)
+		return depan.Unit * math.cos(r) + Vector3.new(0, math.sin(r), 0)
+	end
+
+	local function partBaru(induk, ukuran, warna, bahan)
+		local b = Instance.new("Part")
+		b.Size = ukuran
+		b.Color = warna
+		b.Material = bahan
+		b.CanCollide = false
+		b.CanTouch = false
+		b.CanQuery = false
+		b.Massless = true
+		b.Parent = induk
+		return b
+	end
+
+	local function hapusModel()
+		if model then
+			model:Destroy()
+		end
+		model, tanganLama = nil, nil
+	end
+
+	-- laras menghadap -Z pada ruang senjata
+	local function buatSenjata(tangan)
+		hapusModel()
+		model = Instance.new("Model")
+		model.Name = "DoySenjata"
+		local hitam, abu = Color3.fromRGB(25, 25, 30), Color3.fromRGB(75, 80, 90)
+		local badan = partBaru(model, Vector3.new(0.35, 0.5, 1.8), hitam, Enum.Material.Metal)
+		badan.Name = "Badan"
+		badan.CFrame = tangan.CFrame
+		local function tempel(nama, ukuran, warna, bahan, cf)
+			local b = partBaru(model, ukuran, warna, bahan)
+			b.Name = nama
+			b.CFrame = badan.CFrame * cf
+			local w = Instance.new("Weld")
+			w.Part0, w.Part1, w.C0 = badan, b, cf
+			w.Parent = b
+			return b
+		end
+		tempel("Laras", Vector3.new(0.18, 0.18, 2.2), abu, Enum.Material.Metal, CFrame.new(0, 0.08, -2))
+		tempel("Popor", Vector3.new(0.3, 0.6, 1), hitam, Enum.Material.SmoothPlastic, CFrame.new(0, -0.1, 1.35))
+		tempel("Gagang", Vector3.new(0.25, 0.7, 0.3), hitam, Enum.Material.SmoothPlastic, CFrame.new(0, -0.5, 0.45) * CFrame.Angles(math.rad(15), 0, 0))
+		tempel("Magasin", Vector3.new(0.22, 0.65, 0.4), abu, Enum.Material.Metal, CFrame.new(0, -0.52, -0.25))
+		tempel("Teropong", Vector3.new(0.32, 0.32, 1.1), hitam, Enum.Material.Metal, CFrame.new(0, 0.5, -0.1))
+		tempel("Lensa", Vector3.new(0.26, 0.26, 0.05), C.aksen2, Enum.Material.Neon, CFrame.new(0, 0.5, -0.68))
+		tempel("Moncong", Vector3.new(0.28, 0.28, 0.35), hitam, Enum.Material.Metal, CFrame.new(0, 0.08, -3.2))
+		local las = Instance.new("Weld")
+		las.Part0, las.Part1 = tangan, badan
+		las.C0 = CFrame.new(0, -0.2, 0) * CFrame.Angles(math.rad(-90), 0, 0) * CFrame.new(0, 0.3, -0.4)
+		las.Parent = badan
+		model.Parent = workspace
+		tanganLama = tangan
+	end
+
+	local LAMA_JATUH = 5 -- detik korban tergeletak setelah terkena peluru
+	local jatuhSampai, sedangJatuh = 0, false
+
+	local function jatuhkan(arah)
+		local hum = humDari(player)
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if not (hum and root) then
+			return
+		end
+		-- kena lagi saat masih tergeletak: hitungan 5 detik diulang
+		jatuhSampai = os.clock() + LAMA_JATUH
+		if UI.hentikanTempel then
+			UI.hentikanTempel()
+		end
+		stopEmote()
+
+		local datar = Vector3.new(arah.X, 0, arah.Z)
+		datar = datar.Magnitude > 0.1 and datar.Unit or -root.CFrame.LookVector
+		hum.Sit = false
+		hum.PlatformStand = true
+		hum:ChangeState(Enum.HumanoidStateType.Physics)
+		root.AssemblyLinearVelocity = datar * 30 + Vector3.new(0, 15, 0)
+		root.AssemblyAngularVelocity = Vector3.new(0, 1, 0):Cross(datar) * 7
+
+		if sedangJatuh then
+			return
+		end
+		sedangJatuh = true
+		hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+		task.spawn(function()
+			-- tahan setiap frame agar lompat atau fitur lain tidak membangunkan
+			while jalan and os.clock() < jatuhSampai and hum.Parent and hum.Health > 0 do
+				hum.PlatformStand = true
+				hum.Jump = false
+				if hum:GetState() ~= Enum.HumanoidStateType.Physics then
+					hum:ChangeState(Enum.HumanoidStateType.Physics)
+				end
+				RunService.Heartbeat:Wait()
+			end
+			sedangJatuh = false
+			if hum.Parent then
+				hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
+				hum.PlatformStand = false
+				if hum.Health > 0 then
+					hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+				end
+			end
+		end)
+	end
+
+	local function efekTembak(p, sudut)
+		local char = p.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		local moncong = model and model:FindFirstChild("Moncong")
+		if not (root and moncong) then
+			return
+		end
+		local asal = root.Position + Vector3.new(0, 1.5, 0)
+		local arah = arahDari(root, sudut)
+		local param = RaycastParams.new()
+		param.FilterType = Enum.RaycastFilterType.Exclude
+		param.FilterDescendantsInstances = { char, model }
+		param.IgnoreWater = true
+		local kena = workspace:Raycast(asal, arah * JANGKAUAN, param)
+		local ujung = kena and kena.Position or asal + arah * JANGKAUAN
+		local mulut = moncong.Position
+
+		local peluru = partBaru(nil, Vector3.new(0.12, 0.12, (ujung - mulut).Magnitude), Color3.fromRGB(255, 220, 120), Enum.Material.Neon)
+		peluru.Anchored = true
+		peluru.CFrame = CFrame.lookAt((mulut + ujung) / 2, ujung)
+		peluru.Parent = workspace
+		local kilat = partBaru(nil, Vector3.new(0.8, 0.8, 0.8), Color3.fromRGB(255, 180, 60), Enum.Material.Neon)
+		kilat.Shape = Enum.PartType.Ball
+		kilat.Anchored = true
+		kilat.Position = mulut
+		local cahaya = Instance.new("PointLight")
+		cahaya.Color, cahaya.Range, cahaya.Brightness = kilat.Color, 14, 4
+		cahaya.Parent = kilat
+		kilat.Parent = workspace
+		local suara = Instance.new("Sound")
+		suara.SoundId = "rbxasset://sounds/collide.wav"
+		suara.Volume, suara.PlaybackSpeed, suara.RollOffMaxDistance = 1, 0.7, 200
+		suara.Parent = moncong
+		suara:Play()
+		task.delay(0.06, function()
+			kilat:Destroy()
+		end)
+		task.delay(0.12, function()
+			peluru:Destroy()
+		end)
+		task.delay(1, function()
+			suara:Destroy()
+		end)
+
+		-- tiap pengguna memeriksa sendiri apakah dirinya terkena
+		if p == player then
+			return
+		end
+		local hum = humDari(player)
+		local saya = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if not (hum and saya) or hum.Health <= 0 then
+			return
+		end
+		local jarak = (saya.Position - asal):Dot(arah)
+		if jarak < 0 or jarak > JANGKAUAN then
+			return
+		end
+		if (saya.Position - (asal + arah * jarak)).Magnitude > 3 then
+			return
+		end
+		if kena and not kena.Instance:IsDescendantOf(player.Character) and (kena.Position - asal).Magnitude < jarak - 2 then
+			return -- terhalang tembok
+		end
+		jatuhkan(arah)
+	end
+
+	local function sendi(char, nama)
+		local j = char:FindFirstChild(nama, true)
+		if j and (j:IsA("Motor6D") or j:IsA("AnimationConstraint")) then
+			return j
+		end
+	end
+
+	-- Pose lengan ditulis setelah Animator, setiap frame
+	table.insert(koneksi, RunService.Stepped:Connect(function()
+		local d = pemegang
+		if not d or not d.char.Parent then
+			return
+		end
+		local angkat = math.rad(90 + d.sudut)
+		local ke = d.scope and 1 or 0 -- scope: senjata dirapatkan ke wajah
+		if d.char:FindFirstChild("Torso") then
+			local kanan, kiri = sendi(d.char, "Right Shoulder"), sendi(d.char, "Left Shoulder")
+			if kanan then
+				kanan.Transform = CFrame.Angles(0, math.rad(8 + ke * 12), 0) * CFrame.Angles(0, 0, angkat)
+			end
+			if kiri then
+				kiri.Transform = CFrame.Angles(0, math.rad(-35 - ke * 8), 0) * CFrame.Angles(0, 0, -angkat)
+			end
+		else
+			local kanan, kiri = sendi(d.char, "RightShoulder"), sendi(d.char, "LeftShoulder")
+			local sikuKanan, sikuKiri = sendi(d.char, "RightElbow"), sendi(d.char, "LeftElbow")
+			local pergelangan = sendi(d.char, "RightWrist")
+			if kanan then
+				kanan.Transform = CFrame.Angles(0, math.rad(8 + ke * 12), 0) * CFrame.Angles(angkat, 0, 0)
+			end
+			if kiri then
+				kiri.Transform = CFrame.Angles(0, math.rad(-35 - ke * 8), 0) * CFrame.Angles(angkat, 0, 0)
+			end
+			for _, j in ipairs({ sikuKanan, sikuKiri, pergelangan }) do
+				if j then
+					j.Transform = CFrame.new()
+				end
+			end
+		end
+	end))
+
+	task.spawn(function()
+		while jalan do
+			pcall(function()
+				local owner = cariOwner()
+				local char = owner and owner.Character
+				local tangan = char and (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm"))
+				local sudut, tembak, scope = nil, false, false
+				if tangan then
+					sudut, tembak, scope = baca(owner)
+				end
+				if sudut then
+					if tangan ~= tanganLama or not model or not model.Parent then
+						buatSenjata(tangan)
+					end
+					pemegang = { char = char, sudut = sudut, scope = scope }
+					if tembak and not tadiTembak then
+						efekTembak(owner, sudut)
+					end
+				else
+					pemegang = nil
+					hapusModel()
+				end
+				tadiTembak = tembak
+			end)
+			task.wait(0.05)
+		end
+	end)
+
+	function UI.bersihkanSenjata()
+		jalan = false
+		pemegang = nil
+		for _, k in ipairs(koneksi) do
+			k:Disconnect()
+		end
+		table.clear(koneksi)
+		hapusModel()
+		if UI.simpanSenjata then
+			UI.simpanSenjata()
+		end
+	end
+
+	if not WL.owner then
+		return
+	end
+
+	-- ====== Kontrol owner ======
+	local aktifSenjata, scope = false, false
+	local trek = {} -- penanda: pegang, tembak, scope
+	local tombol, overlay, input = {}, nil, {}
+	local lamaKamera = nil
+	local tembakTerakhir, sudutKirim = 0, nil
+
+	local ID = {
+		pegang = { "507771019", "182435998" },
+		tembak = { "507776043", "182436842" },
+		scope = { "507777268", "182436935" },
+	}
+
+	local function penanda(nama, kode)
+		local hum = humDari(player)
+		local animator = hum and hum:FindFirstChildOfClass("Animator")
+		if not animator then
+			return nil
+		end
+		local d = trek[nama]
+		if not d or d.animator ~= animator then
+			local a = Instance.new("Animation")
+			a.AnimationId = "rbxassetid://" .. ID[nama][hum.RigType == Enum.HumanoidRigType.R15 and 1 or 2]
+			local t = animator:LoadAnimation(a)
+			t.Priority = Enum.AnimationPriority.Core
+			t.Looped = true
+			d = { t = t, animator = animator }
+			trek[nama] = d
+		end
+		if not d.t.IsPlaying then
+			d.t:Play(0, 0.001, kode)
+		end
+		return d.t
+	end
+
+	local function matikanPenanda(nama)
+		if trek[nama] then
+			pcall(function()
+				trek[nama].t:Stop(0)
+			end)
+		end
+	end
+
+	local function sudutBidik(root)
+		local kamera = workspace.CurrentCamera
+		local v = kamera.ViewportSize
+		local sinar = kamera:ViewportPointToRay(v.X / 2, v.Y / 2)
+		local param = RaycastParams.new()
+		param.FilterType = Enum.RaycastFilterType.Exclude
+		param.FilterDescendantsInstances = { player.Character, model }
+		local kena = workspace:Raycast(sinar.Origin, sinar.Direction * JANGKAUAN, param)
+		local titik = kena and kena.Position or sinar.Origin + sinar.Direction * JANGKAUAN
+		local arah = titik - (root.Position + Vector3.new(0, 1.5, 0))
+		if arah.Magnitude < 4 then
+			arah = sinar.Direction
+		end
+		arah = arah.Unit
+		return math.clamp(math.floor(math.deg(math.asin(arah.Y)) + 0.5), -80, 80), arah
+	end
+
+	local function aturScope(v)
+		if v == scope or (v and not aktifSenjata) then
+			return
+		end
+		scope = v
+		local kamera = workspace.CurrentCamera
+		if v then
+			lamaKamera = {
+				fov = kamera.FieldOfView,
+				mode = player.CameraMode,
+				peka = UserInputService.MouseDeltaSensitivity,
+			}
+			player.CameraMode = Enum.CameraMode.LockFirstPerson
+			UserInputService.MouseDeltaSensitivity = lamaKamera.peka * 0.35
+			TweenService:Create(kamera, TweenInfo.new(0.25, Enum.EasingStyle.Quad), { FieldOfView = 20 }):Play()
+
+			overlay = Instance.new("ScreenGui")
+			overlay.Name = "DoyScope"
+			overlay.IgnoreGuiInset = true
+			overlay.ResetOnSpawn = false
+			overlay.DisplayOrder = gui.DisplayOrder - 1
+			local function kotak(ukuran, posisi, warna, transparan)
+				local f = Instance.new("Frame")
+				f.AnchorPoint = Vector2.new(0.5, 0.5)
+				f.Position = posisi or UDim2.fromScale(0.5, 0.5)
+				f.Size = ukuran
+				f.BackgroundColor3 = warna or Color3.new(0, 0, 0)
+				f.BackgroundTransparency = transparan or 0
+				f.BorderSizePixel = 0
+				f.Parent = overlay
+				return f
+			end
+			local lensa = kotak(UDim2.fromScale(0.85, 0.85), nil, nil, 1)
+			lensa.SizeConstraint = Enum.SizeConstraint.RelativeYY
+			Instance.new("UICorner", lensa).CornerRadius = UDim.new(1, 0)
+			local tepi = Instance.new("UIStroke")
+			tepi.Thickness = 3000 -- menghitamkan area di luar lensa
+			tepi.Color = Color3.new(0, 0, 0)
+			tepi.Parent = lensa
+			kotak(UDim2.new(0.6, 0, 0, 1))
+			kotak(UDim2.new(0, 1, 0.8, 0))
+			kotak(UDim2.fromOffset(5, 5), nil, Color3.fromRGB(255, 40, 40))
+			overlay.Parent = gui.Parent
+			penanda("scope", KODE_SCOPE)
+		else
+			matikanPenanda("scope")
+			if overlay then
+				overlay:Destroy()
+				overlay = nil
+			end
+			if lamaKamera then
+				player.CameraMode = lamaKamera.mode
+				UserInputService.MouseDeltaSensitivity = lamaKamera.peka
+				TweenService:Create(kamera, TweenInfo.new(0.2), { FieldOfView = lamaKamera.fov }):Play()
+				lamaKamera = nil
+			end
+		end
+		if tombol.scope then
+			tombol.scope.Text = v and "✕ Lepas" or "◎ Scope"
+		end
+	end
+
+	local function tembak()
+		if not aktifSenjata or os.clock() - tembakTerakhir < JEDA then
+			return
+		end
+		tembakTerakhir = os.clock()
+		task.spawn(function()
+			task.wait(0.1) -- beri waktu arah badan terkirim lebih dulu
+			if not aktifSenjata then
+				return
+			end
+			penanda("tembak", KODE_TEMBAK)
+			-- hentakan kamera
+			local kamera = workspace.CurrentCamera
+			kamera.CFrame = kamera.CFrame * CFrame.Angles(math.rad(scope and 0.6 or 1.5), 0, 0)
+			task.wait(0.3)
+			matikanPenanda("tembak")
+		end)
+	end
+
+	function UI.simpanSenjata()
+		aturScope(false)
+		aktifSenjata = false
+		pcall(function()
+			RunService:UnbindFromRenderStep("DoySenjata")
+		end)
+		for nama in pairs(trek) do
+			matikanPenanda(nama)
+		end
+		for _, k in ipairs(input) do
+			k:Disconnect()
+		end
+		table.clear(input)
+		for _, b in pairs(tombol) do
+			b:Destroy()
+		end
+		table.clear(tombol)
+		local hum = humDari(player)
+		if hum then
+			hum.AutoRotate = true
+		end
+	end
+
+	local function nyalakan()
+		aktifSenjata = true
+		sudutKirim = nil
+		RunService:BindToRenderStep("DoySenjata", Enum.RenderPriority.Camera.Value + 1, function()
+			local hum = humDari(player)
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			if not (hum and root) or hum.Health <= 0 then
+				aturScope(false)
+				return
+			end
+			local sudut, arah = sudutBidik(root)
+			local t = penanda("pegang", DASAR_PEGANG + (sudut + 80) * 0.0001)
+			if t and (not sudutKirim or math.abs(sudut - sudutKirim) >= 2) then
+				sudutKirim = sudut
+				t:AdjustSpeed(DASAR_PEGANG + (sudut + 80) * 0.0001)
+			end
+			if scope then
+				penanda("scope", KODE_SCOPE)
+			end
+			if not hum.SeatPart then
+				hum.AutoRotate = false
+				local datar = Vector3.new(arah.X, 0, arah.Z)
+				if datar.Magnitude > 0.05 then
+					root.CFrame = CFrame.lookAt(root.Position, root.Position + datar)
+				end
+			end
+		end)
+
+		tombol.tembak = UI.tombol(gui, "● Tembak", C.merah, 96, 44)
+		tombol.tembak.Position = UDim2.new(1, -116, 0.5, 30)
+		tombol.scope = UI.tombol(gui, "◎ Scope", C.input, 96, 44)
+		tombol.scope.Position = UDim2.new(1, -116, 0.5, 82)
+		tombol.tembak.ZIndex, tombol.scope.ZIndex = 50, 50
+		tombol.tembak.MouseButton1Click:Connect(tembak)
+		tombol.scope.MouseButton1Click:Connect(function()
+			aturScope(not scope)
+		end)
+
+		table.insert(input, UserInputService.InputBegan:Connect(function(i, diproses)
+			if diproses then
+				return
+			end
+			if i.UserInputType == Enum.UserInputType.MouseButton1 then
+				tembak()
+			elseif i.UserInputType == Enum.UserInputType.MouseButton2 or i.KeyCode == Enum.KeyCode.Q then
+				aturScope(not scope)
+			end
+		end))
+	end
+
+	local sk = UI.seksi(HAL.owner, "Senjata (sniper)")
+	UI.switch(sk, "Pegang senjata", false, function(v)
+		UI.simpanSenjata()
+		if v then
+			nyalakan()
+		end
+	end, C.hijau)
+	UI.catatan(sk, "Klik kiri / tombol Tembak untuk menembak. Klik kanan / Q / tombol Scope untuk membidik.")
+	UI.catatan(sk, "Terlihat oleh sesama pengguna DoyProject. Pengguna yang terkena akan terpental.")
 end)()
 
 ----------------------------------------------------------------
@@ -15841,132 +16387,6 @@ do
 		end
 	end
 
-	-- NOTIFIKASI TEMAN JOIN: popup + suara "ting-tong"
-	do
-		local aktifNotif = true
-		local ting = buatSuara("teman1", 880, 0, 5000, 14, 0.8)
-		local tong = buatSuara("teman2", 1319, 0, 12000, 7, 0.8)
-
-		local antrean, sedangTampil = {}, false
-
-		local function tulis(induk, teks, ukuran, warna, font, y)
-			local l = UI.label(induk, teks, ukuran, warna, font)
-			l.Position = UDim2.fromOffset(72, y)
-			l.Size = UDim2.new(1, -82, 0, 18)
-			l.TextTruncate = Enum.TextTruncate.AtEnd
-			l.ZIndex = 102
-			return l
-		end
-
-		local function tampilkan(p)
-			local kartu = Instance.new("Frame")
-			kartu.AnchorPoint = Vector2.new(0.5, 0)
-			kartu.Position = UDim2.new(0.5, 0, 0, -100) -- mulai di luar layar
-			kartu.Size = UDim2.fromOffset(300, 70)
-			kartu.BackgroundColor3 = C.kartu
-			kartu.BorderSizePixel = 0
-			kartu.ClipsDescendants = true
-			kartu.ZIndex = 100
-			kartu.Parent = gui
-			Instance.new("UICorner", kartu).CornerRadius = UDim.new(0, 14)
-			local garis = Instance.new("UIStroke", kartu)
-			garis.Color = C.hijau
-			garis.Thickness = 1.5
-
-			local skala = Instance.new("UIScale", kartu)
-			skala.Scale = 0.6
-
-			local foto = Instance.new("ImageLabel")
-			foto.Position = UDim2.fromOffset(12, 10)
-			foto.Size = UDim2.fromOffset(48, 48)
-			foto.BackgroundColor3 = C.input
-			foto.BorderSizePixel = 0
-			foto.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
-			foto.ZIndex = 102
-			foto.Parent = kartu
-			Instance.new("UICorner", foto).CornerRadius = UDim.new(1, 0)
-
-			tulis(kartu, "TEMAN BERGABUNG", 11, C.hijau, Enum.Font.BuilderSansBold, 8)
-			tulis(kartu, p.DisplayName, 15, C.teks, Enum.Font.BuilderSansBold, 26)
-			tulis(kartu, "@" .. p.Name, 12, C.redup, Enum.Font.BuilderSans, 44)
-
-			-- garis waktu yang menyusut di bawah kartu
-			local waktu = Instance.new("Frame")
-			waktu.AnchorPoint = Vector2.new(0, 1)
-			waktu.Position = UDim2.fromScale(0, 1)
-			waktu.Size = UDim2.new(1, 0, 0, 3)
-			waktu.BackgroundColor3 = C.hijau
-			waktu.BorderSizePixel = 0
-			waktu.ZIndex = 103
-			waktu.Parent = kartu
-
-			local masuk = TweenInfo.new(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-			TweenService:Create(kartu, masuk, { Position = UDim2.new(0.5, 0, 0, 16) }):Play()
-			TweenService:Create(skala, masuk, { Scale = 1 }):Play()
-			TweenService:Create(waktu, TweenInfo.new(5, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 3) }):Play()
-			task.wait(5)
-
-			if kartu.Parent then
-				local keluar = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-				TweenService:Create(kartu, keluar, { Position = UDim2.new(0.5, 0, 0, -100) }):Play()
-				TweenService:Create(skala, keluar, { Scale = 0.6 }):Play()
-				task.wait(0.4)
-				kartu:Destroy()
-			end
-		end
-
-		local function bunyiTeman()
-			local SoundService = game:GetService("SoundService")
-			SoundService:PlayLocalSound(ting)
-			task.delay(0.15, function()
-				if tong.Parent then
-					SoundService:PlayLocalSound(tong)
-				end
-			end)
-		end
-
-		-- beberapa teman sekaligus ditampilkan bergantian
-		local function antre(p)
-			table.insert(antrean, p)
-			if sedangTampil then
-				return
-			end
-			sedangTampil = true
-			task.spawn(function()
-				while #antrean > 0 and gui.Parent do
-					bunyiTeman()
-					tampilkan(table.remove(antrean, 1))
-				end
-				sedangTampil = false
-			end)
-		end
-
-		local function temanMasuk(p)
-			if p == player or not aktifNotif then
-				return
-			end
-			local ok, teman = pcall(function()
-				return player:IsFriendsWith(p.UserId)
-			end)
-			if ok and teman and gui.Parent and aktifNotif then
-				antre(p)
-			end
-		end
-
-		table.insert(UI.koneksiPemain, Players.PlayerAdded:Connect(temanMasuk))
-
-		local skTeman = UI.seksi(HAL.setelan, "Teman")
-		UI.switch(skTeman, "Notifikasi teman join", true, function(v)
-			aktifNotif = v
-		end, C.hijau)
-		local tes = UI.tombol(skTeman, "Tes notifikasi", C.input, 0, 32)
-		tes.Size = UDim2.new(1, 0, 0, 32)
-		UI.tambah(skTeman, tes)
-		tes.MouseButton1Click:Connect(function()
-			antre(player)
-		end)
-	end
-
 	local sk = UI.seksi(HAL.setelan, "Suara")
 	UI.switch(sk, "Bunyi tombol dan tab menu", true, function(v)
 		nyala = v
@@ -16022,6 +16442,7 @@ local function cleanup()
 	pcall(UI.bersihkanPreview)
 	UI.bersihkanTarik()
 	UI.bersihkanPedang()
+	pcall(UI.bersihkanSenjata)
 	UI.bersihkanMinta()
 	UI.bersihkanEkstra()
 	pcall(UI.resetGerak)
@@ -16064,7 +16485,6 @@ print("[DoyProject] dimuat")
 -- NOTIFIKASI TEMAN JOIN (kartu sendiri, di atas tengah)
 ----------------------------------------------------------------
 task.spawn(function()
-	local TES = false -- ubah ke true untuk mencoba tampilannya pakai avatarmu sendiri
 	local LAMA = 5 -- lama kartu tampil (detik)
 
 	local env = getgenv and getgenv() or _G
@@ -16235,10 +16655,6 @@ task.spawn(function()
 		layer:Destroy()
 	end
 	gui.Destroying:Connect(env.DoyTemanJoinCleanup)
-
-	if TES then
-		antre(player)
-	end
 end)
 
 -- Animasi buka jendela, setelah loading screen selesai
