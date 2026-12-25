@@ -14480,6 +14480,14 @@ end)()
 			if scope then
 				penanda("scope", KODE_SCOPE)
 			end
+			-- saat scope, sembunyikan model senjata hanya di layar sendiri
+			if model then
+				for _, b in ipairs(model:GetDescendants()) do
+					if b:IsA("BasePart") then
+						b.LocalTransparencyModifier = scope and 1 or 0
+					end
+				end
+			end
 			if not hum.SeatPart then
 				hum.AutoRotate = false
 				local datar = Vector3.new(arah.X, 0, arah.Z)
