@@ -5,6 +5,24 @@
 -- (instance lama dibersihkan otomatis).
 ----------------------------------------------------------------
 
+-- AUTO EXECUTE: tunggu map selesai dimuat sebelum script jalan
+-- Isi PlaceId map kamu agar hanya jalan di map itu (0 = semua map)
+local HANYA_MAP = 0
+
+if not game:IsLoaded() then
+	game.Loaded:Wait()
+end
+if HANYA_MAP ~= 0 and game.PlaceId ~= HANYA_MAP then
+	return
+end
+do
+	local P = game:GetService("Players")
+	while not P.LocalPlayer do
+		task.wait()
+	end
+	P.LocalPlayer:WaitForChild("PlayerGui")
+end
+
 -- Bersihkan instance lama jika script dieksekusi ulang
 if getgenv and getgenv().AutoSapaCleanup then
 	pcall(getgenv().AutoSapaCleanup)
@@ -15816,16 +15834,75 @@ do
 		local ting = buatSuara("teman1", 880, 0, 5000, 14, 0.8)
 		local tong = buatSuara("teman2", 1319, 0, 12000, 7, 0.8)
 
-		local function temanMasuk(p)
-			if p == player or not aktifNotif then
-				return
+		local antrean, sedangTampil = {}, false
+
+		local function tulis(induk, teks, ukuran, warna, font, y)
+			local l = UI.label(induk, teks, ukuran, warna, font)
+			l.Position = UDim2.fromOffset(72, y)
+			l.Size = UDim2.new(1, -82, 0, 18)
+			l.TextTruncate = Enum.TextTruncate.AtEnd
+			l.ZIndex = 102
+			return l
+		end
+
+		local function tampilkan(p)
+			local kartu = Instance.new("Frame")
+			kartu.AnchorPoint = Vector2.new(0.5, 0)
+			kartu.Position = UDim2.new(0.5, 0, 0, -100) -- mulai di luar layar
+			kartu.Size = UDim2.fromOffset(300, 70)
+			kartu.BackgroundColor3 = C.kartu
+			kartu.BorderSizePixel = 0
+			kartu.ClipsDescendants = true
+			kartu.ZIndex = 100
+			kartu.Parent = gui
+			Instance.new("UICorner", kartu).CornerRadius = UDim.new(0, 14)
+			local garis = Instance.new("UIStroke", kartu)
+			garis.Color = C.hijau
+			garis.Thickness = 1.5
+
+			local skala = Instance.new("UIScale", kartu)
+			skala.Scale = 0.6
+
+			local foto = Instance.new("ImageLabel")
+			foto.Position = UDim2.fromOffset(12, 10)
+			foto.Size = UDim2.fromOffset(48, 48)
+			foto.BackgroundColor3 = C.input
+			foto.BorderSizePixel = 0
+			foto.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
+			foto.ZIndex = 102
+			foto.Parent = kartu
+			Instance.new("UICorner", foto).CornerRadius = UDim.new(1, 0)
+
+			tulis(kartu, "TEMAN BERGABUNG", 11, C.hijau, Enum.Font.BuilderSansBold, 8)
+			tulis(kartu, p.DisplayName, 15, C.teks, Enum.Font.BuilderSansBold, 26)
+			tulis(kartu, "@" .. p.Name, 12, C.redup, Enum.Font.BuilderSans, 44)
+
+			-- garis waktu yang menyusut di bawah kartu
+			local waktu = Instance.new("Frame")
+			waktu.AnchorPoint = Vector2.new(0, 1)
+			waktu.Position = UDim2.fromScale(0, 1)
+			waktu.Size = UDim2.new(1, 0, 0, 3)
+			waktu.BackgroundColor3 = C.hijau
+			waktu.BorderSizePixel = 0
+			waktu.ZIndex = 103
+			waktu.Parent = kartu
+
+			local masuk = TweenInfo.new(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			TweenService:Create(kartu, masuk, { Position = UDim2.new(0.5, 0, 0, 16) }):Play()
+			TweenService:Create(skala, masuk, { Scale = 1 }):Play()
+			TweenService:Create(waktu, TweenInfo.new(5, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 3) }):Play()
+			task.wait(5)
+
+			if kartu.Parent then
+				local keluar = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+				TweenService:Create(kartu, keluar, { Position = UDim2.new(0.5, 0, 0, -100) }):Play()
+				TweenService:Create(skala, keluar, { Scale = 0.6 }):Play()
+				task.wait(0.4)
+				kartu:Destroy()
 			end
-			local ok, teman = pcall(function()
-				return player:IsFriendsWith(p.UserId)
-			end)
-			if not (ok and teman) or not gui.Parent or not aktifNotif then
-				return
-			end
+		end
+
+		local function bunyiTeman()
 			local SoundService = game:GetService("SoundService")
 			SoundService:PlayLocalSound(ting)
 			task.delay(0.15, function()
@@ -15833,15 +15910,34 @@ do
 					SoundService:PlayLocalSound(tong)
 				end
 			end)
-			-- SetCore kadang belum siap, jadi dibungkus pcall
-			pcall(function()
-				game:GetService("StarterGui"):SetCore("SendNotification", {
-					Title = "Teman bergabung!",
-					Text = p.DisplayName .. " (@" .. p.Name .. ")",
-					Icon = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150",
-					Duration = 6,
-				})
+		end
+
+		-- beberapa teman sekaligus ditampilkan bergantian
+		local function antre(p)
+			table.insert(antrean, p)
+			if sedangTampil then
+				return
+			end
+			sedangTampil = true
+			task.spawn(function()
+				while #antrean > 0 and gui.Parent do
+					bunyiTeman()
+					tampilkan(table.remove(antrean, 1))
+				end
+				sedangTampil = false
 			end)
+		end
+
+		local function temanMasuk(p)
+			if p == player or not aktifNotif then
+				return
+			end
+			local ok, teman = pcall(function()
+				return player:IsFriendsWith(p.UserId)
+			end)
+			if ok and teman and gui.Parent and aktifNotif then
+				antre(p)
+			end
 		end
 
 		table.insert(UI.koneksiPemain, Players.PlayerAdded:Connect(temanMasuk))
@@ -15850,6 +15946,12 @@ do
 		UI.switch(skTeman, "Notifikasi teman join", true, function(v)
 			aktifNotif = v
 		end, C.hijau)
+		local tes = UI.tombol(skTeman, "Tes notifikasi", C.input, 0, 32)
+		tes.Size = UDim2.new(1, 0, 0, 32)
+		UI.tambah(skTeman, tes)
+		tes.MouseButton1Click:Connect(function()
+			antre(player)
+		end)
 	end
 
 	local sk = UI.seksi(HAL.setelan, "Suara")
