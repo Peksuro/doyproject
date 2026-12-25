@@ -9862,48 +9862,85 @@ end
 ----------------------------------------------------------------
 -- NAVIGASI & JENDELA
 ----------------------------------------------------------------
--- TAB PLAYERS: lima halaman dalam satu tab dengan sub-tab
+-- TAB PLAYERS: menu ke bawah seperti Movement
 HAL.players = halamanBebas()
 do
-	local DAFTAR = {
-		{ "avatar", "Avatar" },
-		{ "emote", "Emote" },
-		{ "animasi", "Animasi" },
-		{ "hide", "Hide" },
-		{ "cek", "Data" },
-	}
-	UI.sub, UI.subHal, UI.subTombol = "avatar", {}, {}
+	UI.sub, UI.subHal = nil, {} -- sub = nil berarti daftar menu
+	local namaMenu = {}
 
-	local bar = Instance.new("Frame")
-	bar.Size = UDim2.new(1, -8, 0, 30)
-	bar.BackgroundTransparency = 1
-	bar.Parent = HAL.players
-	local tata = Instance.new("UIListLayout")
-	tata.FillDirection = Enum.FillDirection.Horizontal
-	tata.SortOrder = Enum.SortOrder.LayoutOrder
-	tata.Padding = UDim.new(0, 4)
-	tata.Parent = bar
+	local menu = Instance.new("ScrollingFrame")
+	menu.Size = UDim2.new(1, 0, 1, 0)
+	menu.BackgroundTransparency = 1
+	menu.BorderSizePixel = 0
+	menu.ScrollBarThickness = 4
+	menu.ScrollBarImageColor3 = C.aksen
+	menu.CanvasSize = UDim2.new(0, 0, 0, 0)
+	menu.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	menu.Parent = HAL.players
+	local susun = Instance.new("UIListLayout")
+	susun.Padding = UDim.new(0, 8)
+	susun.SortOrder = Enum.SortOrder.LayoutOrder
+	susun.Parent = menu
+
+	local judul = UI.label(HAL.players, "", 14, C.teks, Enum.Font.BuilderSansBold)
+	judul.Position = UDim2.new(0, 102, 0, 0)
+	judul.Size = UDim2.new(1, -102, 0, 32)
+	local kembali = UI.tombol(HAL.players, "‹ Kembali", C.input, 92, 32)
+	kembali.TextSize = 13
 
 	local isi = Instance.new("Frame")
-	isi.Position = UDim2.fromOffset(0, 38)
-	isi.Size = UDim2.new(1, 0, 1, -38)
+	isi.Position = UDim2.fromOffset(0, 40)
+	isi.Size = UDim2.new(1, 0, 1, -40)
 	isi.BackgroundTransparency = 1
 	isi.ClipsDescendants = true
 	isi.Parent = HAL.players
 
-	for i, d in ipairs(DAFTAR) do
-		local kunci = d[1]
+	function UI.tampilSub(diPlayers)
+		for k, h in pairs(UI.subHal) do
+			h.Position = UDim2.new(0, 0, 0, 0)
+			h.Visible = diPlayers and k == UI.sub
+		end
+		menu.Visible = UI.sub == nil
+		isi.Visible = UI.sub ~= nil
+		kembali.Visible = UI.sub ~= nil
+		judul.Visible = UI.sub ~= nil
+		judul.Text = namaMenu[UI.sub] or ""
+	end
+	kembali.MouseButton1Click:Connect(function()
+		UI.sub = nil
+		UI.tampilSub(true)
+	end)
+
+	for i, info in ipairs({
+		{ "avatar", "Copy Avatar", "Tiru avatar pemain lain" },
+		{ "emote", "Emote", "Cari dan coba emote" },
+		{ "animasi", "Animasi", "Terapkan paket animasi karakter" },
+		{ "hide", "Hide Avatar", "Sembunyikan avatar pemain lain" },
+		{ "cek", "Check Data", "Data pemain dan avatar tersimpan" },
+	}) do
+		local kunci = info[1]
+		namaMenu[kunci] = info[2]
 		UI.subHal[kunci] = HAL[kunci]
 		HAL[kunci].Parent = isi
-		local b = UI.tombol(bar, d[2], C.input, 0, 30)
-		b.Size = UDim2.new(0.2, -4, 1, 0)
+
+		local b = UI.tombol(menu, "", C.kartuItem, 0, 54)
+		b.Size = UDim2.new(1, -6, 0, 54)
 		b.LayoutOrder = i
-		b.TextSize = 12
-		b.TextTruncate = Enum.TextTruncate.AtEnd
+
+		local t = UI.label(b, info[2], 14, C.teks, Enum.Font.BuilderSansBold)
+		t.Position = UDim2.new(0, 14, 0, 9)
+		t.Size = UDim2.new(1, -46, 0, 18)
+		local d = UI.label(b, info[3], 12, C.redup)
+		d.Position = UDim2.new(0, 14, 0, 29)
+		d.Size = UDim2.new(1, -46, 0, 16)
+		d.TextTruncate = Enum.TextTruncate.AtEnd
+		local panah = UI.label(b, "›", 22, C.teks, Enum.Font.BuilderSansBold)
+		panah.Position = UDim2.new(1, -26, 0, 14)
+		panah.Size = UDim2.new(0, 16, 0, 24)
+
 		b.MouseButton1Click:Connect(function()
 			pilihTab(kunci)
 		end)
-		UI.subTombol[kunci] = b
 	end
 end
 
@@ -9947,12 +9984,7 @@ pilihTab = function(nama)
 		UI.sub, nama = nama, "players"
 	end
 	local pageKey = PAGE[nama] or nama
-	-- tampilkan hanya sub-halaman yang dipilih
-	for k, h in pairs(UI.subHal) do
-		h.Position = UDim2.new(0, 0, 0, 0)
-		h.Visible = pageKey == "players" and k == UI.sub
-		UI.subTombol[k].BackgroundColor3 = k == UI.sub and C.aksen or C.input
-	end
+	UI.tampilSub(pageKey == "players")
 	if nama == tabAktif then
 		return
 	end
