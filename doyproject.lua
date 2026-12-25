@@ -13707,6 +13707,9 @@ end
 	end
 
 	local function terpental(penyerang)
+		if UI.kebalPedang then
+			return -- hanya menahan tebasan pedang, peluru tetap kena
+		end
 		local hum = humDari(player)
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 		local asal = penyerang.Character and penyerang.Character:FindFirstChild("HumanoidRootPart")
@@ -13973,7 +13976,10 @@ end
 		end)
 		status = UI.catatan(sk, "Emote tebasan dicari saat pedang dipegang.")
 		UI.catatan(sk, "Tekan F atau tombol Tebas. Pengguna script di depanmu akan terpental. Setelah respawn, matikan lalu nyalakan lagi.")
-		UI.catatan(sk, "Kamu bisa terpental atau terjatuh oleh pedang dan senjata pengguna lain.")
+		UI.switch(sk, "Tidak terpental oleh pedang", false, function(v)
+			UI.kebalPedang = v
+		end, C.hijau)
+		UI.catatan(sk, "Hanya menahan tebasan pedang. Peluru senjata tetap membuatmu terjatuh.")
 	end
 
 	function UI.bersihkanPedang()
