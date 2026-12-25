@@ -15810,6 +15810,48 @@ do
 		end
 	end
 
+	-- NOTIFIKASI TEMAN JOIN: popup + suara "ting-tong"
+	do
+		local aktifNotif = true
+		local ting = buatSuara("teman1", 880, 0, 5000, 14, 0.8)
+		local tong = buatSuara("teman2", 1319, 0, 12000, 7, 0.8)
+
+		local function temanMasuk(p)
+			if p == player or not aktifNotif then
+				return
+			end
+			local ok, teman = pcall(function()
+				return player:IsFriendsWith(p.UserId)
+			end)
+			if not (ok and teman) or not gui.Parent or not aktifNotif then
+				return
+			end
+			local SoundService = game:GetService("SoundService")
+			SoundService:PlayLocalSound(ting)
+			task.delay(0.15, function()
+				if tong.Parent then
+					SoundService:PlayLocalSound(tong)
+				end
+			end)
+			-- SetCore kadang belum siap, jadi dibungkus pcall
+			pcall(function()
+				game:GetService("StarterGui"):SetCore("SendNotification", {
+					Title = "Teman bergabung!",
+					Text = p.DisplayName .. " (@" .. p.Name .. ")",
+					Icon = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150",
+					Duration = 6,
+				})
+			end)
+		end
+
+		table.insert(UI.koneksiPemain, Players.PlayerAdded:Connect(temanMasuk))
+
+		local skTeman = UI.seksi(HAL.setelan, "Teman")
+		UI.switch(skTeman, "Notifikasi teman join", true, function(v)
+			aktifNotif = v
+		end, C.hijau)
+	end
+
 	local sk = UI.seksi(HAL.setelan, "Suara")
 	UI.switch(sk, "Bunyi tombol dan tab menu", true, function(v)
 		nyala = v
