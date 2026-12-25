@@ -12347,7 +12347,11 @@ HAL.larp = halamanGulir()
 		{ nama = "8-Bit Royal Crown", id = 10159600649 },
 		{ nama = "8-Bit HP Bar", id = 10159610478 },
 		{ nama = "8-Bit Extra Life", id = 10159606132 },
+		{ nama = "Steampunk Fairy", id = 14067530049 },
+		{ nama = "Fairy Duck Aura", id = 139099553934733 },
+		{ nama = "Jandel Fairy", id = 84424160266730 },
 	}
+	local MAKS = 5 -- batas item per pemain agar tidak lag
 	local pilihan, jalan = 0, true -- pilihan = bitmask item yang dipakai
 	local sinyal, sinyalUntuk, sinyalIsi = {}, nil, nil
 	local terpasang, cache, tombol = {}, {}, {}
@@ -12368,6 +12372,15 @@ HAL.larp = halamanGulir()
 		sinyalUntuk, sinyalIsi = nil, nil
 	end
 
+	local function jumlah(mask)
+		local n = 0
+		while mask > 0 do
+			n = n + mask % 2
+			mask = math.floor(mask / 2)
+		end
+		return n
+	end
+
 	local function kirim()
 		local animator, hum = animatorDari(player)
 		if pilihan == 0 or not animator then
@@ -12380,7 +12393,7 @@ HAL.larp = halamanGulir()
 		matikanSinyal()
 		local daftar = hum.RigType == Enum.HumanoidRigType.R15 and { "507765000", "507767968" }
 			or { "125750702", "180436148" }
-		local laju = { 4 + pilihan * 1e-4, 8 + ((pilihan * 7) % 1000) * 1e-4 }
+		local laju = { 4 + (pilihan % 4096) * 1e-4, 8 + math.floor(pilihan / 4096) * 1e-4 }
 		for i = 1, 2 do
 			local a = Instance.new("Animation")
 			a.AnimationId = "rbxassetid://" .. daftar[i]
@@ -12398,19 +12411,22 @@ HAL.larp = halamanGulir()
 		if not animator then
 			return 0
 		end
-		local isi, cek
+		local bawah, atas
 		for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
 			local function cocok(dasar)
 				local n = math.floor((t.Speed - dasar) * 10000 + 0.5)
-				if n >= 0 and n <= 9999 and math.abs(t.Speed - (dasar + n * 1e-4)) < 3e-6 then
+				if n >= 0 and n <= 4095 and math.abs(t.Speed - (dasar + n * 1e-4)) < 3e-6 then
 					return n
 				end
 			end
-			isi = cocok(4) or isi
-			cek = cocok(8) or cek
+			bawah = cocok(4) or bawah
+			atas = cocok(8) or atas
 		end
-		if isi and isi < 2 ^ #ITEM and cek == (isi * 7) % 1000 then
-			return isi
+		if bawah and atas then
+			local mask = bawah + atas * 4096
+			if mask < 2 ^ #ITEM and jumlah(mask) <= MAKS then
+				return mask
+			end
 		end
 		return 0
 	end
@@ -12446,11 +12462,18 @@ HAL.larp = halamanGulir()
 			end
 		end
 		local a0 = handle:FindFirstChildOfClass("Attachment")
-		local a1 = a0 and head:FindFirstChild(a0.Name)
+		local induk, a1 = head, nil
+		for _, bagian in ipairs(char:GetChildren()) do
+			local a = a0 and bagian:IsA("BasePart") and bagian:FindFirstChild(a0.Name)
+			if a then
+				induk, a1 = bagian, a
+				break
+			end
+		end
 		handle.Anchored, handle.CanCollide, handle.CanTouch, handle.Massless = false, false, false, true
-		handle.CFrame = head.CFrame
+		handle.CFrame = induk.CFrame
 		local w = Instance.new("Weld")
-		w.Part0, w.Part1 = head, handle
+		w.Part0, w.Part1 = induk, handle
 		w.C0 = a1 and a1.CFrame or CFrame.new(0, 0.5, 0)
 		w.C1 = a1 and a0.CFrame or acc.AttachmentPoint
 		w.Parent = handle
@@ -12511,7 +12534,7 @@ HAL.larp = halamanGulir()
 	end)
 
 	local sk = UI.seksi(HAL.larp, "Item Limited")
-	status = UI.catatan(sk, "Hanya kosmetik. Terlihat olehmu dan sesama pengguna script.")
+	status = UI.catatan(sk, "Hanya kosmetik, maksimal " .. MAKS .. " item. Terlihat oleh sesama pengguna script.")
 
 	local function segarkanTombol()
 		for i, b in ipairs(tombol) do
@@ -12529,6 +12552,10 @@ HAL.larp = halamanGulir()
 		b.MouseButton1Click:Connect(function()
 			local nilai = 2 ^ (i - 1)
 			local aktifItem = math.floor(pilihan / nilai) % 2 == 1
+			if not aktifItem and jumlah(pilihan) >= MAKS then
+				status.Text = "Maksimal " .. MAKS .. " item. Lepas salah satu dulu."
+				return
+			end
 			pilihan = aktifItem and pilihan - nilai or pilihan + nilai
 			cache[it.id] = cache[it.id] or nil -- coba muat ulang jika sebelumnya gagal
 			segarkanTombol()
