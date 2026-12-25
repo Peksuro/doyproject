@@ -2708,19 +2708,15 @@ subLogo.Position = UDim2.new(0, 14, 0, 33)
 local NAV = {
 	{ key = "beranda", teks = "⌂   Beranda" },
 	{ key = "skrip", teks = "⚡   Anti VCB" },
-	{ key = "emote", teks = "☻   Emote" },
+	{ key = "players", teks = "☻   Players" },
 	{ key = "musik", teks = "♫   Musik" },
-	{ key = "avatar", teks = "👕  Copy Avatar" },
-	{ key = "animasi", teks = "✦   Animasi" },
 	{ key = "grafik", teks = "❄   Grafik" },
 	{ key = "autosapa", teks = "👋  Auto Sapa" },
 	{ key = "pengaturan", teks = "⚙   Pengaturan" },
 	{ key = "movement", teks = "➤   Movement" },
 	{ key = "gerobak", teks = "🛒  Gerobak" },
 	{ key = "peta", teks = "⌖   Peta" },
-	{ key = "hide", teks = "◌   Hide Avatar" },
 	{ key = "pengguna", teks = "☺   Pengguna SC" },
-	{ key = "cek", teks = "⌕   Check Data" },
 	{ key = "larp", teks = "♦   Larping" },
 	{ key = "alat", teks = "🌐   Server" },
 }
@@ -5092,6 +5088,7 @@ do
 	UI.tambah(sc, kosong)
 
 	local KATA = {
+		players = "copy avatar baju skin tiru emote joget dance animasi jalan lari hide sembunyikan check cek data",
 		emote = "joget dance gerakan favorit",
 		animasi = "paket jalan lari bundle favorit",
 		grafik = "cuaca langit cahaya fps hd salju hujan awan ungu",
@@ -9865,6 +9862,51 @@ end
 ----------------------------------------------------------------
 -- NAVIGASI & JENDELA
 ----------------------------------------------------------------
+-- TAB PLAYERS: lima halaman dalam satu tab dengan sub-tab
+HAL.players = halamanBebas()
+do
+	local DAFTAR = {
+		{ "avatar", "Avatar" },
+		{ "emote", "Emote" },
+		{ "animasi", "Animasi" },
+		{ "hide", "Hide" },
+		{ "cek", "Data" },
+	}
+	UI.sub, UI.subHal, UI.subTombol = "avatar", {}, {}
+
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.new(1, -8, 0, 30)
+	bar.BackgroundTransparency = 1
+	bar.Parent = HAL.players
+	local tata = Instance.new("UIListLayout")
+	tata.FillDirection = Enum.FillDirection.Horizontal
+	tata.SortOrder = Enum.SortOrder.LayoutOrder
+	tata.Padding = UDim.new(0, 4)
+	tata.Parent = bar
+
+	local isi = Instance.new("Frame")
+	isi.Position = UDim2.fromOffset(0, 38)
+	isi.Size = UDim2.new(1, 0, 1, -38)
+	isi.BackgroundTransparency = 1
+	isi.ClipsDescendants = true
+	isi.Parent = HAL.players
+
+	for i, d in ipairs(DAFTAR) do
+		local kunci = d[1]
+		UI.subHal[kunci] = HAL[kunci]
+		HAL[kunci].Parent = isi
+		local b = UI.tombol(bar, d[2], C.input, 0, 30)
+		b.Size = UDim2.new(0.2, -4, 1, 0)
+		b.LayoutOrder = i
+		b.TextSize = 12
+		b.TextTruncate = Enum.TextTruncate.AtEnd
+		b.MouseButton1Click:Connect(function()
+			pilihTab(kunci)
+		end)
+		UI.subTombol[kunci] = b
+	end
+end
+
 local PAGE = {
 	beranda = "beranda",
 	grafik = "grafik",
@@ -9877,6 +9919,7 @@ local PAGE = {
 	animasi = "animasi",
 }
 local JUDUL = {
+	players = "Avatar, emote, animasi, hide, dan cek data",
 	larp = "Kosmetik item limited",
 	cek = "Cek data pemain dan avatar tersimpan",
 	beranda = "Cari menu, info game, dan server",
@@ -9900,7 +9943,16 @@ local JUDUL = {
 local tabAktif = nil
 
 pilihTab = function(nama)
+	if UI.subHal[nama] then
+		UI.sub, nama = nama, "players"
+	end
 	local pageKey = PAGE[nama] or nama
+	-- tampilkan hanya sub-halaman yang dipilih
+	for k, h in pairs(UI.subHal) do
+		h.Position = UDim2.new(0, 0, 0, 0)
+		h.Visible = pageKey == "players" and k == UI.sub
+		UI.subTombol[k].BackgroundColor3 = k == UI.sub and C.aksen or C.input
+	end
 	if nama == tabAktif then
 		return
 	end
@@ -9908,6 +9960,9 @@ pilihTab = function(nama)
 	tabAktif = nama
 
 	for k, h in pairs(HAL) do
+		if UI.subHal[k] then
+			continue
+		end
 		if k == pageKey then
 			if not h.Visible then
 				h.Position = UDim2.new(0, 0, 0, pertama and 0 or 18)
