@@ -11672,6 +11672,13 @@ end
 -- HALAMAN: PENGATURAN (sembunyikan logo DoyProject)
 ----------------------------------------------------------------
 do
+	local env = getgenv and getgenv() or _G
+	local skTeman = UI.seksi(HAL.setelan, "Notifikasi teman")
+	UI.switch(skTeman, "Kartu saat teman join", env.DoyNotifTeman ~= false, function(nyala)
+		env.DoyNotifTeman = nyala
+	end, C.hijau)
+	UI.catatan(skTeman, "Tetap aktif saat UI DoyProject di-minimize.")
+
 	local sk = UI.seksi(HAL.setelan, "Logo DoyProject")
 	UI.switch(sk, "Sembunyikan semua logo", false, function(nyala)
 		UI.aturLogo(nyala)
@@ -13360,6 +13367,18 @@ end)()
 -- Owner menyalakan penanda animasi; pengguna lain membacanya, lalu
 -- langsung memindahkan karakternya sendiri ke posisi owner.
 ----------------------------------------------------------------
+-- Sinyal hanya sah bila animasinya DAN kecepatannya cocok. Kecepatan saja
+-- tidak cukup: animasi jalan/lari pemain biasa bisa melewati angka yang sama.
+function UI.adaSinyal(animator, idR15, idR6, kode)
+	for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+		local id = t.Animation and string.match(t.Animation.AnimationId, "%d+")
+		if (id == idR15 or id == idR6) and math.abs(t.Speed - kode) < 0.0001 then
+			return true
+		end
+	end
+	return false
+end
+
 do
 	local KODE_TARIK = 0.0173
 	local jalan, tadiAktif = true, false
@@ -13434,14 +13453,8 @@ do
 					end
 					local animator = owner and animatorDari(owner)
 					if animator then
-						for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
-							if
-								math.abs(t.Speed - KODE_TARIK) < 0.0005
-								or math.abs(t.Speed - kodeUntuk(player)) < 0.0004
-							then
-								aktifTarik = true
-							end
-						end
+						aktifTarik = UI.adaSinyal(animator, "507770453", "128853357", KODE_TARIK)
+							or UI.adaSinyal(animator, "507770453", "128853357", kodeUntuk(player))
 					end
 					if aktifTarik and not tadiAktif then
 						beriTahu(owner)
@@ -14378,11 +14391,9 @@ do
 					local animator = hum and hum:FindFirstChildOfClass("Animator")
 					local aktifMinta = false
 					if animator then
-						for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
-							if math.abs(t.Speed - kodeMinta(player)) < 0.0004 then
-								aktifMinta = true
-							end
-						end
+						-- pengirim juga harus membawa penanda pengguna script
+						aktifMinta = UI.adaSinyal(animator, "507770453", "128853357", kodeMinta(player))
+							and UI.adaSinyal(animator, "507770239", "128777973", 0.0137)
 					end
 					if
 						aktifMinta
@@ -15801,6 +15812,8 @@ do
 		end
 	end
 
+	UI.suaraKlik = suara
+
 	function UI.bunyi()
 		if nyala and suara.Parent then
 			game:GetService("SoundService"):PlayLocalSound(suara)
@@ -16046,6 +16059,187 @@ if getgenv then
 	getgenv().AutoSapaCleanup = cleanup
 end
 print("[DoyProject] dimuat")
+
+----------------------------------------------------------------
+-- NOTIFIKASI TEMAN JOIN (kartu sendiri, di atas tengah)
+----------------------------------------------------------------
+task.spawn(function()
+	local TES = false -- ubah ke true untuk mencoba tampilannya pakai avatarmu sendiri
+	local LAMA = 5 -- lama kartu tampil (detik)
+
+	local env = getgenv and getgenv() or _G
+	if env.DoyTemanJoinCleanup then
+		pcall(env.DoyTemanJoinCleanup) -- cegah kartu dobel
+	end
+
+	local layer = Instance.new("ScreenGui")
+	layer.Name = "DoyTemanJoin"
+	layer.ResetOnSpawn = false
+	layer.DisplayOrder = 1001
+	layer.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	layer.Parent = gui.Parent
+
+	local antrean, sibuk = {}, false
+	-- salinan suara klik sendiri, supaya tetap bunyi setelah UI ditutup
+	local suara = UI.suaraKlik and UI.suaraKlik:Clone()
+	if suara then
+		suara.Parent = layer
+	end
+
+	local function tween(obj, waktu, props, gaya, arah)
+		local t = TweenService:Create(
+			obj,
+			TweenInfo.new(waktu, gaya or Enum.EasingStyle.Quint, arah or Enum.EasingDirection.Out),
+			props
+		)
+		t:Play()
+		return t
+	end
+
+	local function teks(induk, isi, y, ukuran, warna, font)
+		local l = Instance.new("TextLabel")
+		l.BackgroundTransparency = 1
+		l.Position = UDim2.fromOffset(72, y)
+		l.Size = UDim2.new(1, -84, 0, ukuran + 4)
+		l.Font = font
+		l.Text = isi
+		l.TextSize = ukuran
+		l.TextColor3 = warna
+		l.TextXAlignment = Enum.TextXAlignment.Left
+		l.TextTruncate = Enum.TextTruncate.AtEnd
+		l.Parent = induk
+		return l
+	end
+
+	local function tampilkan(p)
+		local wadah = Instance.new("CanvasGroup")
+		wadah.AnchorPoint = Vector2.new(0.5, 0)
+		wadah.Position = UDim2.new(0.5, 0, 0, -110)
+		wadah.Size = UDim2.fromOffset(304, 80)
+		wadah.BackgroundTransparency = 1
+		wadah.GroupTransparency = 1
+		wadah.Parent = layer
+
+		local kartu = Instance.new("TextButton") -- ketuk untuk menutup
+		kartu.Position = UDim2.fromOffset(2, 2)
+		kartu.Size = UDim2.new(1, -4, 1, -4)
+		kartu.BackgroundColor3 = C.bg
+		kartu.AutoButtonColor = false
+		kartu.Text = ""
+		kartu.ClipsDescendants = true
+		kartu.Parent = wadah
+		Instance.new("UICorner", kartu).CornerRadius = UDim.new(0, 16)
+
+		local garis = Instance.new("UIStroke")
+		garis.Color = C.aksen2
+		garis.Transparency = 0.35
+		garis.Thickness = 1.3
+		garis.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		garis.Parent = kartu
+
+		local foto = Instance.new("ImageLabel")
+		foto.AnchorPoint = Vector2.new(0.5, 0.5)
+		foto.Position = UDim2.fromOffset(38, 37)
+		foto.Size = UDim2.fromOffset(50, 50)
+		foto.BackgroundColor3 = C.input
+		foto.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
+		foto.Parent = kartu
+		Instance.new("UICorner", foto).CornerRadius = UDim.new(1, 0)
+		local cincin = Instance.new("UIStroke")
+		cincin.Color = C.aksen2
+		cincin.Thickness = 2
+		cincin.Parent = foto
+		local skala = Instance.new("UIScale")
+		skala.Scale = 0
+		skala.Parent = foto
+
+		teks(kartu, p.DisplayName, 12, 16, C.teks, Enum.Font.BuilderSansBold)
+		teks(kartu, "@" .. p.Name, 32, 12, C.redup, Enum.Font.BuilderSans)
+		teks(kartu, "Temanmu bergabung", 49, 13, C.aksen2, Enum.Font.BuilderSansMedium)
+
+		local bar = Instance.new("Frame") -- hitung mundur
+		bar.AnchorPoint = Vector2.new(0.5, 1)
+		bar.Position = UDim2.new(0.5, 0, 1, 0)
+		bar.Size = UDim2.new(1, -32, 0, 2)
+		bar.BackgroundColor3 = C.aksen2
+		bar.BorderSizePixel = 0
+		bar.Parent = kartu
+
+		-- masuk: meluncur dari atas, lalu avatar "pop"
+		tween(wadah, 0.55, { Position = UDim2.new(0.5, 0, 0, 8), GroupTransparency = 0 }, Enum.EasingStyle.Back)
+		task.delay(0.2, function()
+			tween(skala, 0.45, { Scale = 1 }, Enum.EasingStyle.Back)
+		end)
+		if suara then
+			pcall(function()
+				game:GetService("SoundService"):PlayLocalSound(suara)
+			end)
+		end
+
+		local tutup = false
+		kartu.Activated:Connect(function()
+			tutup = true
+		end)
+		tween(bar, LAMA, { Size = UDim2.new(0, 0, 0, 2) }, Enum.EasingStyle.Linear)
+		local mulai = os.clock()
+		while not tutup and env.DoyNotifTeman ~= false and layer.Parent and os.clock() - mulai < LAMA do
+			task.wait(0.05)
+		end
+
+		-- keluar: naik lagi sambil memudar
+		if layer.Parent then
+			tween(
+				wadah,
+				0.35,
+				{ Position = UDim2.new(0.5, 0, 0, -110), GroupTransparency = 1 },
+				Enum.EasingStyle.Quint,
+				Enum.EasingDirection.In
+			).Completed:Wait()
+		end
+		wadah:Destroy()
+	end
+
+	-- kalau beberapa teman join bersamaan, kartunya muncul bergantian
+	local function antre(p)
+		table.insert(antrean, p)
+		if sibuk then
+			return
+		end
+		sibuk = true
+		while #antrean > 0 and layer.Parent do
+			local p = table.remove(antrean, 1)
+			local ok, err = true, nil
+			if env.DoyNotifTeman ~= false then
+				ok, err = pcall(tampilkan, p)
+			end
+			if not ok then
+				warn("[DoyProject] notifikasi teman: " .. tostring(err))
+			end
+		end
+		sibuk = false
+	end
+
+	local koneksi = Players.PlayerAdded:Connect(function(p)
+		if env.DoyNotifTeman == false then
+			return
+		end
+		local ok, teman = pcall(player.IsFriendsWith, player, p.UserId)
+		if ok and teman and layer.Parent then
+			antre(p)
+		end
+	end)
+
+	-- tetap hidup saat UI di-minimize; dibersihkan saat UI ditutup atau script dijalankan ulang
+	env.DoyTemanJoinCleanup = function()
+		koneksi:Disconnect()
+		layer:Destroy()
+	end
+	gui.Destroying:Connect(env.DoyTemanJoinCleanup)
+
+	if TES then
+		antre(player)
+	end
+end)
 
 -- Animasi buka jendela, setelah loading screen selesai
 main.Visible = false
