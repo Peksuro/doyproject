@@ -1380,7 +1380,7 @@ do
 		for _, tt in ipairs(tAnimator:GetPlayingAnimationTracks()) do
 			local anim = tt.Animation
 			local id = anim and angkaId(anim.AnimationId)
-			if id and not kecuali[id] and tt.IsPlaying and math.abs(tt.Speed - 0.0137) > 0.0005 and math.abs(tt.Speed - 0.0263) > 0.0005 and math.abs(tt.Speed - 0.0173) > 0.0005 and not (tt.Speed > 1.99 and (id == "507770453" or id == "128853357")) then
+			if id and not kecuali[id] and tt.IsPlaying and math.abs(tt.Speed - 0.0137) > 0.0005 and math.abs(tt.Speed - 0.0263) > 0.0005 and math.abs(tt.Speed - 0.0173) > 0.0005 and not (tt.Speed >= 4 and tt.Speed < 5) and not (tt.Speed >= 8 and tt.Speed < 9) and not (tt.Speed > 1.99 and (id == "507770453" or id == "128853357")) then
 				sedangMain[tt] = true
 				local saya = cermin[tt]
 				if not saya then
@@ -11189,7 +11189,7 @@ do
 	end
 
 	local function pengguna(p)
-		if p == player then
+		if p == player or string.lower(p.Name) == string.lower(WL.OWNER) then
 			return true
 		end
 		local animator = animatorDari(p)
@@ -12254,6 +12254,12 @@ HAL.larp = halamanGulir()
 		{ nama = "Sparkle Time Fedora", id = 1285307 },
 		{ nama = "Clockwork's Shades", id = 11748356 },
 		{ nama = "Domino Crown", id = 1031429 },
+		{ nama = "Fiery Horns", id = 215718515 },
+		{ nama = "Frozen Horns", id = 74891470 },
+		{ nama = "Poisoned Horns", id = 1744060292 },
+		{ nama = "8-Bit Royal Crown", id = 10159600649 },
+		{ nama = "8-Bit HP Bar", id = 10159610478 },
+		{ nama = "8-Bit Extra Life", id = 10159606132 },
 	}
 	local pilihan, jalan = 0, true -- pilihan = bitmask item yang dipakai
 	local sinyal, sinyalUntuk, sinyalIsi = {}, nil, nil
@@ -12285,9 +12291,9 @@ HAL.larp = halamanGulir()
 			return
 		end
 		matikanSinyal()
-		local daftar = hum.RigType == Enum.HumanoidRigType.R15 and { "507770677", "507770239" }
-			or { "129423030", "128777973" }
-		local laju = { 4 + pilihan * 1e-3, 8 + ((pilihan * 7) % 1000) * 1e-3 }
+		local daftar = hum.RigType == Enum.HumanoidRigType.R15 and { "507765000", "507767968" }
+			or { "125750702", "180436148" }
+		local laju = { 4 + pilihan * 1e-4, 8 + ((pilihan * 7) % 1000) * 1e-4 }
 		for i = 1, 2 do
 			local a = Instance.new("Animation")
 			a.AnimationId = "rbxassetid://" .. daftar[i]
@@ -12308,8 +12314,8 @@ HAL.larp = halamanGulir()
 		local isi, cek
 		for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
 			local function cocok(dasar)
-				local n = math.floor((t.Speed - dasar) * 1000 + 0.5)
-				if n >= 0 and n <= 999 and math.abs(t.Speed - (dasar + n * 1e-3)) < 3e-6 then
+				local n = math.floor((t.Speed - dasar) * 10000 + 0.5)
+				if n >= 0 and n <= 9999 and math.abs(t.Speed - (dasar + n * 1e-4)) < 3e-6 then
 					return n
 				end
 			end
@@ -15607,6 +15613,7 @@ local function cleanup()
 	Sync.bersihkan()
 	UI.bersihkanLogo()
 	pcall(UI.bersihkanAvatar)
+	pcall(UI.bersihkanLarp)
 	pcall(UI.bersihkanMusik)
 	pcall(UI.bersihkanSpotify)
 	pcall(UI.bersihkanPreview)
