@@ -12347,11 +12347,52 @@ HAL.larp = halamanGulir()
 		{ nama = "8-Bit Royal Crown", id = 10159600649 },
 		{ nama = "8-Bit HP Bar", id = 10159610478 },
 		{ nama = "8-Bit Extra Life", id = 10159606132 },
-		{ nama = "Steampunk Fairy", id = 14067530049 },
-		{ nama = "Fairy Duck Aura", id = 139099553934733 },
-		{ nama = "Jandel Fairy", id = 84424160266730 },
+		{ nama = "Fall Fairy", id = 128217885 },
+		{ nama = "St Patrick's Day Fairy", id = 226189871 },
+		{ nama = "Winter Fairy", id = 141742418 },
+		{ nama = "8-Bit Tabby Cat", id = 10159617728 },
+		{ nama = "Silver King of the Night", id = 439945661 },
+		{ nama = "Gold King of the Night", id = 439945864 },
+		{ nama = "Black Iron King of the Night", id = 439946249 },
+		{ nama = "Green Queen of the Night", id = 553970961 },
+		{ nama = "Blue Queen of the Night", id = 553970606 },
+		{ nama = "Purple Queen of the Night", id = 553971858 },
+		{ nama = "Pink Queen of the Night", id = 553971558 },
+		{ nama = "Silver Emperor of the Night", id = 878899787 },
 	}
-	local MAKS = 5 -- batas item per pemain agar tidak lag
+	local MAKS = 10 -- batas item per pemain agar tidak lag
+	local DASAR = { 4, 4.5, 8, 8.5 } -- kapasitas 48 item
+	local atur = {} -- [nomor item] = posisi, rotasi, ukuran (hanya item sendiri)
+	local asal = setmetatable({}, { __mode = "k" }) -- nilai asli tiap aksesori
+
+	local function nilaiAtur(i)
+		atur[i] = atur[i] or { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, skala = 1 }
+		return atur[i]
+	end
+
+	local function terapkan(i, acc)
+		local handle = acc and acc:FindFirstChild("Handle")
+		local w = handle and handle:FindFirstChildOfClass("Weld")
+		if not w then
+			return
+		end
+		local mesh = handle:FindFirstChildOfClass("SpecialMesh")
+		local a = asal[acc]
+		if not a then
+			a = { C0 = w.C0, C1 = w.C1, ukuran = handle.Size, skala = mesh and mesh.Scale, geser = mesh and mesh.Offset }
+			asal[acc] = a
+		end
+		local v = nilaiAtur(i)
+		if mesh then
+			mesh.Scale, mesh.Offset = a.skala * v.skala, a.geser * v.skala
+		else
+			handle.Size = a.ukuran * v.skala
+		end
+		w.C0 = a.C0
+			* CFrame.new(v.x, v.y, v.z)
+			* CFrame.Angles(math.rad(v.rx), math.rad(v.ry), math.rad(v.rz))
+		w.C1 = (a.C1 - a.C1.Position) + a.C1.Position * v.skala
+	end
 	local pilihan, jalan = 0, true -- pilihan = bitmask item yang dipakai
 	local sinyal, sinyalUntuk, sinyalIsi = {}, nil, nil
 	local terpasang, cache, tombol = {}, {}, {}
@@ -12391,17 +12432,22 @@ HAL.larp = halamanGulir()
 			return
 		end
 		matikanSinyal()
-		local daftar = hum.RigType == Enum.HumanoidRigType.R15 and { "507765000", "507767968" }
-			or { "125750702", "180436148" }
-		local laju = { 4 + (pilihan % 4096) * 1e-4, 8 + math.floor(pilihan / 4096) * 1e-4 }
-		for i = 1, 2 do
-			local a = Instance.new("Animation")
-			a.AnimationId = "rbxassetid://" .. daftar[i]
-			local t = animator:LoadAnimation(a)
-			t.Priority = Enum.AnimationPriority.Core
-			t.Looped = true
-			t:Play(0, 0.001, laju[i])
-			sinyal[i] = t
+		local daftar = hum.RigType == Enum.HumanoidRigType.R15 and { "507765000", "507767968", "507765644", "507766666" }
+			or { "125750702", "180436148", "180435792", "129967478" }
+		-- pilihan dipecah 4 potongan @12 bit, tiap potongan punya rentang sendiri
+		local sisa = pilihan
+		for i, dasar in ipairs(DASAR) do
+			local potong = sisa % 4096
+			sisa = math.floor(sisa / 4096)
+			if potong > 0 then
+				local a = Instance.new("Animation")
+				a.AnimationId = "rbxassetid://" .. daftar[i]
+				local t = animator:LoadAnimation(a)
+				t.Priority = Enum.AnimationPriority.Core
+				t.Looped = true
+				t:Play(0, 0.001, dasar + potong * 1e-4)
+				table.insert(sinyal, t)
+			end
 		end
 		sinyalUntuk, sinyalIsi = animator, pilihan
 	end
@@ -12411,22 +12457,21 @@ HAL.larp = halamanGulir()
 		if not animator then
 			return 0
 		end
-		local bawah, atas
+		local potongan = {}
 		for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
-			local function cocok(dasar)
+			for i, dasar in ipairs(DASAR) do
 				local n = math.floor((t.Speed - dasar) * 10000 + 0.5)
-				if n >= 0 and n <= 4095 and math.abs(t.Speed - (dasar + n * 1e-4)) < 3e-6 then
-					return n
+				if n >= 1 and n <= 4095 and math.abs(t.Speed - (dasar + n * 1e-4)) < 3e-6 then
+					potongan[i] = n
 				end
 			end
-			bawah = cocok(4) or bawah
-			atas = cocok(8) or atas
 		end
-		if bawah and atas then
-			local mask = bawah + atas * 4096
-			if mask < 2 ^ #ITEM and jumlah(mask) <= MAKS then
-				return mask
-			end
+		local mask = 0
+		for i = 1, #DASAR do
+			mask = mask + (potongan[i] or 0) * 4096 ^ (i - 1)
+		end
+		if mask < 2 ^ #ITEM and jumlah(mask) <= MAKS then
+			return mask
 		end
 		return 0
 	end
@@ -12513,6 +12558,9 @@ HAL.larp = halamanGulir()
 					if perlu and (not d.item[i] or d.item[i].Parent ~= char) then
 						local asli = ambil(it.id)
 						d.item[i] = asli and jalan and pasang(char, asli) or nil
+						if p == player and d.item[i] then
+							terapkan(i, d.item[i])
+						end
 						if p == player and status then
 							status.Text = d.item[i] and (it.nama .. " dipakai.") or (it.nama .. " gagal dimuat.")
 						end
@@ -12569,6 +12617,90 @@ HAL.larp = halamanGulir()
 		segarkanTombol()
 		status.Text = "Semua item dilepas."
 	end)
+
+	-- PANEL ATUR: geser, putar, perbesar (dibatasi agar tetap wajar)
+	local panel = UI.seksi(HAL.larp, "Atur Item")
+	local dipilih = nil
+	local tPilih = UI.tombol(panel, "Pilih item yang dipakai ▸", C.input, 0, 32)
+	tPilih.Size = UDim2.new(1, 0, 0, 32)
+	UI.tambah(panel, tPilih)
+
+	local BARIS = {
+		{ k = "x", nama = "Geser kiri/kanan", langkah = 0.1, min = -2, max = 2 },
+		{ k = "y", nama = "Geser atas/bawah", langkah = 0.1, min = -2, max = 2 },
+		{ k = "z", nama = "Geser depan/belakang", langkah = 0.1, min = -2, max = 2 },
+		{ k = "rx", nama = "Rotasi X", langkah = 15, min = -180, max = 180 },
+		{ k = "ry", nama = "Rotasi Y", langkah = 15, min = -180, max = 180 },
+		{ k = "rz", nama = "Rotasi Z", langkah = 15, min = -180, max = 180 },
+		{ k = "skala", nama = "Ukuran", langkah = 0.1, min = 0.5, max = 2 },
+	}
+	local angka = {}
+
+	local function segarkanPanel()
+		tPilih.Text = dipilih and (ITEM[dipilih].nama .. " ▸") or "Pilih item yang dipakai ▸"
+		for _, r in ipairs(BARIS) do
+			local v = dipilih and nilaiAtur(dipilih)[r.k]
+			angka[r.k].Text = r.nama .. ": " .. (v and string.format("%g", v) or "-")
+		end
+	end
+
+	local function pakaiUlang()
+		local d = terpasang[player]
+		if dipilih and d and d.item[dipilih] then
+			terapkan(dipilih, d.item[dipilih])
+		end
+		segarkanPanel()
+	end
+
+	for _, r in ipairs(BARIS) do
+		local baris = Instance.new("Frame")
+		baris.Size = UDim2.new(1, 0, 0, 30)
+		baris.BackgroundTransparency = 1
+		UI.tambah(panel, baris)
+		local lbl = UI.label(baris, "", 12, C.teks)
+		lbl.Size = UDim2.new(1, -92, 1, 0)
+		angka[r.k] = lbl
+		for n, arah in ipairs({ -1, 1 }) do
+			local b = UI.tombol(baris, arah < 0 and "−" or "+", C.input, 40, 30)
+			b.Position = UDim2.new(1, n == 1 and -86 or -42, 0, 0)
+			b.MouseButton1Click:Connect(function()
+				if not dipilih then
+					status.Text = "Pilih item dulu di panel Atur Item."
+					return
+				end
+				local v = nilaiAtur(dipilih)
+				local baru = math.floor((v[r.k] + arah * r.langkah) * 100 + 0.5) / 100
+				v[r.k] = math.clamp(baru, r.min, r.max)
+				pakaiUlang()
+			end)
+		end
+	end
+
+	-- klik berulang untuk berpindah di antara item yang sedang dipakai
+	tPilih.MouseButton1Click:Connect(function()
+		for langkah = 1, #ITEM do
+			local i = ((dipilih or 0) + langkah - 1) % #ITEM + 1
+			if math.floor(pilihan / 2 ^ (i - 1)) % 2 == 1 then
+				dipilih = i
+				segarkanPanel()
+				return
+			end
+		end
+		dipilih = nil
+		segarkanPanel()
+		status.Text = "Pakai item dulu, baru bisa diatur."
+	end)
+
+	local tReset = UI.tombol(panel, "Reset item ini", C.merah, 160, 32)
+	UI.tambah(panel, tReset)
+	tReset.MouseButton1Click:Connect(function()
+		if dipilih then
+			atur[dipilih] = nil
+			pakaiUlang()
+		end
+	end)
+	UI.catatan(panel, "Pengaturan ini hanya terlihat di layarmu.")
+	segarkanPanel()
 
 	function UI.bersihkanLarp()
 		jalan = false
