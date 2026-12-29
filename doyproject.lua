@@ -4186,7 +4186,7 @@ end
 
 	for i, info in ipairs({
 		{ "teleport", "Teleport", "Pindah ke posisi pemain" },
-		{ "movement", "Kecepatan & Lompatan", "Atur kecepatan lari dan tinggi lompat" },
+		{ "movement", "Kecepatan & Lompatan", "Kecepatan lari, tinggi lompat, jalan di air" },
 		{ "fly", "Fly & Noclip", "Terbang dan tembus tembok" },
 		{ "spectator", "Spectator", "Lihat dari kamera pemain lain" },
 		{ "sync", "Sync Emote", "Tiru emote pemain lain" },
@@ -4489,6 +4489,73 @@ end
 				terapkan(h)
 			end
 		end))
+	end
+
+	----------------------------------------------------------------
+	-- Jalan di air: pijakan tak terlihat (lokal) di permukaan air terrain
+	----------------------------------------------------------------
+	do
+		local f = UI.seksi(halaman.movement, "Jalan di Air")
+		local pijakan, konAir = nil, nil
+
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Include
+		params.FilterDescendantsInstances = { workspace.Terrain }
+		params.IgnoreWater = false
+
+		local function matikanAir()
+			if konAir then
+				konAir:Disconnect()
+				konAir = nil
+			end
+			if pijakan then
+				pijakan:Destroy()
+				pijakan = nil
+			end
+		end
+
+		local function langkahAir()
+			local char = player.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			if not (pijakan and hum and root) or hum.Health <= 0 then
+				return
+			end
+			local hasil = workspace:Raycast(root.Position + Vector3.new(0, 20, 0), Vector3.new(0, -80, 0), params)
+			if not hasil or hasil.Material ~= Enum.Material.Water then
+				pijakan.CanCollide = false
+				return
+			end
+			local permukaan = hasil.Position.Y
+			local tinggiKaki = root.Size.Y / 2 + (hum.RigType == Enum.HumanoidRigType.R15 and hum.HipHeight or 2)
+			local kaki = root.Position.Y - tinggiKaki
+			-- sedang berenang dekat permukaan: angkat ke atas air
+			if hum:GetState() == Enum.HumanoidStateType.Swimming and kaki > permukaan - 6 then
+				char:PivotTo(char:GetPivot() + Vector3.new(0, permukaan - kaki + 0.5, 0))
+				hum:ChangeState(Enum.HumanoidStateType.Running)
+				kaki = permukaan + 0.5
+			end
+			pijakan.CFrame = CFrame.new(root.Position.X, permukaan - 0.5, root.Position.Z)
+			pijakan.CanCollide = kaki >= permukaan - 1
+		end
+
+		UI.switch(f, "Jalan di air", false, function(nyala)
+			matikanAir()
+			if nyala then
+				pijakan = Instance.new("Part")
+				pijakan.Name = "DoyPijakanAir"
+				pijakan.Size = Vector3.new(14, 1, 14)
+				pijakan.Anchored = true
+				pijakan.CanCollide = false
+				pijakan.CanTouch = false
+				pijakan.Transparency = 1
+				pijakan.Parent = workspace
+				konAir = RunService.Stepped:Connect(langkahAir)
+			end
+		end, C.hijau)
+		UI.catatan(f, "Berlaku untuk air terrain. Air buatan dari balok (part) tidak terdeteksi.")
+
+		UI.matikanAir = matikanAir
 	end
 
 	----------------------------------------------------------------
@@ -16557,6 +16624,7 @@ local function cleanup()
 	Anim.bersihkan()
 	Sync.bersihkan()
 	UI.bersihkanLogo()
+	if UI.matikanAir then UI.matikanAir() end
 	pcall(UI.bersihkanAvatar)
 	pcall(UI.bersihkanLarp)
 	pcall(UI.bersihkanMusik)
