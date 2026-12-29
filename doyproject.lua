@@ -13931,6 +13931,7 @@ end
 		local tebas = d.model ~= nil and adaKode(p, KODE_TEBAS)
 		if tebas and not d.tadiTebas then
 			ayun(d.model)
+			d.ayunSampai = os.clock() + 1.5 -- pose dijeda selama menebas
 			if p ~= player then
 				terpental(p)
 			end
@@ -14113,6 +14114,67 @@ end
 		end
 	end
 
+	-- ANIMASI PEGANG PEDANG: kuda-kuda saat diam, pedang diayun ke belakang saat lari.
+	-- Diterapkan pada semua pemegang pedang, di layar tiap pengguna script.
+	local function sudut(x, z)
+		return CFrame.Angles(math.rad(x), 0, math.rad(z or 0))
+	end
+
+	local function atur(char, bagian, sendi, cf)
+		local b = char:FindFirstChild(bagian)
+		local j = b and b:FindFirstChild(sendi)
+		if j then
+			j.Transform = cf
+		end
+	end
+
+	local function poseSatu(p, d, dt)
+		local char, hum = p.Character, humDari(p)
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if not (d.model and hum and root) or hum.Health <= 0 then
+			return
+		end
+		local keadaan = hum:GetState()
+		if
+			os.clock() < (d.ayunSampai or 0)
+			or (p == player and (sedangMain or trackAktif))
+			or keadaan == Enum.HumanoidStateType.Seated
+			or keadaan == Enum.HumanoidStateType.Swimming
+			or keadaan == Enum.HumanoidStateType.Climbing
+			or keadaan == Enum.HumanoidStateType.Physics
+		then
+			d.lari = 0
+			return
+		end
+		-- 0 = diam, 1 = berlari; berpindah halus
+		local v = root.AssemblyLinearVelocity
+		local tujuan = Vector3.new(v.X, 0, v.Z).Magnitude > 2 and 1 or 0
+		d.lari = (d.lari or 0) + (tujuan - (d.lari or 0)) * math.min(dt * 8, 1)
+		local t = d.lari
+		local napas = math.sin(os.clock() * 2.2) * (1 - t)
+
+		if char:FindFirstChild("RightUpperArm") then -- R15
+			local function campur(diam, lari)
+				return diam:Lerp(lari, t)
+			end
+			atur(char, "UpperTorso", "Waist", campur(CFrame.Angles(0, math.rad(-12), 0), sudut(-14)))
+			atur(char, "RightUpperArm", "RightShoulder", campur(sudut(32 + napas * 4, 10), sudut(-40, 14)))
+			atur(char, "RightLowerArm", "RightElbow", campur(sudut(45 + napas * 3), sudut(10)))
+			atur(char, "RightHand", "RightWrist", campur(sudut(0), sudut(-130)))
+			atur(char, "LeftUpperArm", "LeftShoulder", campur(sudut(18 + napas * 3, -14), sudut(-35, -18)))
+			atur(char, "LeftLowerArm", "LeftElbow", campur(sudut(35), sudut(15)))
+		else -- R6
+			atur(char, "Torso", "Right Shoulder", CFrame.Angles(0, 0, math.rad(65 + napas * 4 - t * 110)))
+			atur(char, "Torso", "Left Shoulder", CFrame.Angles(0, 0, math.rad(-15 + t * 50)))
+		end
+	end
+
+	local konPose = RunService.Stepped:Connect(function(_, dt)
+		for p, d in pairs(milik) do
+			pcall(poseSatu, p, d, dt)
+		end
+	end)
+
 	do
 		local sk = UI.seksi(HAL.pedang, "Pedang")
 		UI.switch(sk, "Pegang pedang", false, function(v)
@@ -14160,6 +14222,7 @@ end
 
 	function UI.bersihkanPedang()
 		jalan = false
+		konPose:Disconnect()
 		simpan()
 		hentikan(sinyalTebas)
 		for p in pairs(milik) do
