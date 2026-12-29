@@ -348,6 +348,8 @@ local ENDPOINTS = {
 local aktif = false
 local koneksi = nil
 local sudahDisapa = {}
+-- Mode "sapa sekali saja": daftar pernah tidak dihapus saat pemain keluar
+local SEKALI = { aktif = false, pernah = {} }
 local sedangDalamRadius = {}
 local antrian = {} -- pemain yang menunggu giliran disapa
 local dalamAntrian = {} -- penanda agar tidak masuk antrian dua kali
@@ -1493,34 +1495,43 @@ local function getRoot(char)
 	return char and char:FindFirstChild("HumanoidRootPart")
 end
 
--- Putar karakter menghadap target (hanya sumbu horizontal)
-local function hadapKe(target)
+-- Kecepatan putar badan (derajat per detik); makin kecil makin pelan
+local KECEPATAN_PUTAR = 220
+
+-- Putar sedikit ke arah horizontal tertentu. Mengembalikan true jika sudah menghadap.
+local function putarSelangkah(look, dt)
+	local root = getRoot(player.Character)
+	if not root or not look or Vector3.new(look.X, 0, look.Z).Magnitude < 0.01 then
+		return true
+	end
+	local kini = root.CFrame.LookVector
+	local yaw = math.atan2(-kini.X, -kini.Z)
+	local selisih = (math.atan2(-look.X, -look.Z) - yaw + math.pi) % (2 * math.pi) - math.pi
+	local maks = math.rad(KECEPATAN_PUTAR) * dt
+	root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, yaw + math.clamp(selisih, -maks, maks), 0)
+	return math.abs(selisih) <= maks
+end
+
+-- Putar sedikit ke arah target
+local function hadapKe(target, dt)
 	local myRoot = getRoot(player.Character)
 	local tRoot = getRoot(target.Character)
 	if not (myRoot and tRoot) then
-		return
+		return true
 	end
-
-	local dari = myRoot.Position
-	local ke = Vector3.new(tRoot.Position.X, dari.Y, tRoot.Position.Z)
-	if (ke - dari).Magnitude < 0.1 then
-		return
-	end
-
-	myRoot.CFrame = CFrame.lookAt(dari, ke)
+	return putarSelangkah(tRoot.Position - myRoot.Position, dt)
 end
 
--- Putar karakter ke arah horizontal tertentu (tanpa berpindah tempat)
+-- Putar bertahap sampai menghadap arah tertentu; batal jika karakter mulai berjalan
 local function putarKe(look)
-	local root = getRoot(player.Character)
-	if not root or not look then
-		return
+	local batas = os.clock() + 1.5
+	while os.clock() < batas do
+		local dt = RunService.Heartbeat:Wait()
+		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if not hum or hum.MoveDirection.Magnitude > 0 or putarSelangkah(look, dt) then
+			break
+		end
 	end
-	local d = Vector3.new(look.X, 0, look.Z)
-	if d.Magnitude < 0.01 then
-		return
-	end
-	root.CFrame = CFrame.lookAt(root.Position, root.Position + d)
 end
 
 -- Berhenti berjalan (membatalkan MoveTo)
@@ -1573,7 +1584,7 @@ local function langkahWaypoint()
 		sedangKembali = false
 		lastPosCek = nil
 		berhentiJalan()
-		putarKe(waypointLook)
+		task.spawn(putarKe, waypointLook)
 	end
 end
 
@@ -1657,8 +1668,13 @@ local function sapa(target)
 		berhentiJalan()
 	end
 
-	-- 1. Hadap ke target
-	hadapKe(target)
+	-- 1. Berputar pelan menghadap target
+	local batasPutar = os.clock() + 1.5
+	while aktif and target.Parent and os.clock() < batasPutar do
+		if hadapKe(target, RunService.Heartbeat:Wait()) then
+			break
+		end
+	end
 
 	-- 2. Emote yang dipilih
 	mainkanEmote(emoteSapa)
@@ -1685,8 +1701,7 @@ local function sapa(target)
 		if track and trackAktif ~= track then
 			break
 		end
-		hadapKe(target)
-		task.wait(0.1)
+		hadapKe(target, RunService.Heartbeat:Wait())
 	end
 
 	-- 5. Berhenti hanya jika emote ini masih yang aktif
@@ -1722,8 +1737,14 @@ local function prosesAntrian()
 			-- Lewati jika pemain sudah pergi atau keluar dari radius
 			local myRoot = getRoot(player.Character)
 			local tRoot = target.Parent and getRoot(target.Character)
-			if myRoot and tRoot and (myRoot.Position - tRoot.Position).Magnitude <= RADIUS then
+			if
+				myRoot
+				and tRoot
+				and (myRoot.Position - tRoot.Position).Magnitude <= RADIUS
+				and not (SEKALI.aktif and SEKALI.pernah[target.UserId])
+			then
 				sudahDisapa[target.UserId] = os.clock()
+				SEKALI.pernah[target.UserId] = true
 				pcall(sapa, target)
 				sedangSapa = false
 
@@ -1754,7 +1775,11 @@ local function loopSapa()
 				if jarak <= RADIUS then
 					if not sedangDalamRadius[id] then
 						sedangDalamRadius[id] = true
-						if not dalamAntrian[id] and os.clock() - (sudahDisapa[id] or 0) >= COOLDOWN then
+						if
+							not dalamAntrian[id]
+							and not (SEKALI.aktif and SEKALI.pernah[id])
+							and os.clock() - (sudahDisapa[id] or 0) >= COOLDOWN
+						then
 							dalamAntrian[id] = true
 							table.insert(antrian, other)
 							prosesAntrian()
@@ -3330,6 +3355,18 @@ do
 			.. DURASI_EMOTE
 			.. " detik, mengirim sapaan, lalu kembali ke arah semula."
 	)
+
+	UI.switch(sk, "Sapa sekali saja", false, function(nyala)
+		SEKALI.aktif = nyala
+	end, C.hijau)
+	UI.catatan(sk, "Jika aktif, tiap pemain hanya disapa 1 kali, walaupun keluar lalu masuk lagi ke server ini.")
+	local btnReset = UI.tombol(sk, "Reset daftar sudah disapa", C.aksen, 0, 32)
+	btnReset.Size = UDim2.new(1, 0, 0, 32)
+	UI.tambah(sk, btnReset)
+	btnReset.MouseButton1Click:Connect(function()
+		table.clear(SEKALI.pernah)
+		table.clear(sudahDisapa)
+	end)
 
 	-- Pilih emote sapaan langsung dari halaman ini
 	do
