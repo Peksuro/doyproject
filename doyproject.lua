@@ -11335,7 +11335,7 @@ do
 	end
 
 	local function pengguna(p)
-		if p == player or string.lower(p.Name) == string.lower(WL.OWNER) then
+		if p == player then
 			return true
 		end
 		local animator = animatorDari(p)
@@ -11343,7 +11343,10 @@ do
 			return false
 		end
 		for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
-			if math.abs(t.Speed - KODE) < 0.0005 then
+			-- harus animasi penanda DoyProject DAN kecepatan khasnya, supaya
+			-- animasi jalan/lari pemain biasa tidak salah terbaca
+			local id = t.Animation and string.match(t.Animation.AnimationId, "%d+")
+			if (id == "507770239" or id == "128777973") and math.abs(t.Speed - KODE) < 0.0001 then
 				return true
 			end
 		end
@@ -13700,25 +13703,93 @@ end
 			b.Parent = pedang
 			return b
 		end
-		local gagang = bagian(Vector3.new(0.3, 1, 0.3), Color3.fromRGB(60, 40, 30), Enum.Material.Wood)
-		local pelindung = bagian(Vector3.new(1.3, 0.2, 0.4), Color3.fromRGB(255, 190, 40), Enum.Material.Metal)
-		local bilah = bagian(Vector3.new(0.35, 3.6, 0.12), C.aksen2, Enum.Material.Neon)
-		for _, pasang in ipairs({ { pelindung, 0.6 }, { bilah, 2.5 } }) do
+		-- Warna pedang: ubah ENERGI untuk ganti warna cahaya
+		local ENERGI = Color3.fromRGB(0, 220, 255)
+		local BAJA = Color3.fromRGB(28, 30, 42)
+		local EMAS = Color3.fromRGB(255, 196, 70)
+		local Logam, Neon = Enum.Material.Metal, Enum.Material.Neon
+
+		local gagang = bagian(Vector3.new(0.26, 1.1, 0.26), Color3.fromRGB(20, 18, 24), Enum.Material.Fabric)
+		-- tempel bagian ke gagang pada posisi tertentu
+		local function tempel(b, cf)
 			local w = Instance.new("Weld")
 			w.Part0 = gagang
-			w.Part1 = pasang[1]
-			w.C0 = CFrame.new(0, pasang[2], 0)
+			w.Part1 = b
+			w.C0 = cf
 			w.Parent = gagang
+			return b
 		end
+		local function balok(ukuran, warna, bahan, cf)
+			return tempel(bagian(ukuran, warna, bahan), cf)
+		end
+		local function bola(diameter, warna, bahan, cf)
+			local b = bagian(Vector3.new(diameter, diameter, diameter), warna, bahan)
+			b.Shape = Enum.PartType.Ball
+			return tempel(b, cf)
+		end
+		-- ujung lancip segitiga dari dua wedge
+		local function lancip(lebar, tinggi, tebal, warna, bahan, y)
+			for _, sisi in ipairs({ 1, -1 }) do
+				local b = Instance.new("WedgePart")
+				b.Size = Vector3.new(tebal, tinggi, lebar / 2)
+				b.Color, b.Material = warna, bahan
+				b.CanCollide, b.CanTouch, b.CanQuery, b.Massless = false, false, false, true
+				b.CFrame = tangan.CFrame
+				b.Parent = pedang
+				tempel(b, CFrame.new(sisi * lebar / 4, y + tinggi / 2, 0) * CFrame.Angles(0, math.rad(-90 * sisi), 0))
+			end
+		end
+
+		-- lilitan gagang dan pangkal berpermata
+		for i = -2, 2 do
+			balok(Vector3.new(0.3, 0.06, 0.3), EMAS, Logam, CFrame.new(0, i * 0.2, 0))
+		end
+		balok(Vector3.new(0.4, 0.18, 0.4), BAJA, Logam, CFrame.new(0, -0.62, 0))
+		bola(0.34, ENERGI, Neon, CFrame.new(0, -0.86, 0))
+
+		-- pelindung bersayap dengan inti bercahaya
+		balok(Vector3.new(0.7, 0.3, 0.42), BAJA, Logam, CFrame.new(0, 0.66, 0))
+		bola(0.3, ENERGI, Neon, CFrame.new(0, 0.66, -0.16))
+		bola(0.3, ENERGI, Neon, CFrame.new(0, 0.66, 0.16))
+		for _, sisi in ipairs({ 1, -1 }) do
+			local miring = CFrame.Angles(0, 0, math.rad(28 * sisi))
+			balok(Vector3.new(0.7, 0.16, 0.26), EMAS, Logam, CFrame.new(sisi * 0.6, 0.8, 0) * miring)
+			balok(Vector3.new(0.14, 0.5, 0.18), EMAS, Logam, CFrame.new(sisi * 0.94, 1.14, 0) * CFrame.Angles(0, 0, math.rad(-12 * sisi)))
+		end
+
+		-- bilah: tepi energi, inti baja gelap, garis rune di tengah
+		local bilah = balok(Vector3.new(0.56, 3.1, 0.08), ENERGI, Neon, CFrame.new(0, 2.35, 0))
+		bilah.Transparency = 0.15
+		balok(Vector3.new(0.36, 3.1, 0.14), BAJA, Logam, CFrame.new(0, 2.35, 0))
+		balok(Vector3.new(0.07, 2.7, 0.17), ENERGI, Neon, CFrame.new(0, 2.25, 0))
+		lancip(0.56, 0.8, 0.08, ENERGI, Neon, 3.9)
+		lancip(0.3, 0.45, 0.14, BAJA, Logam, 3.9)
+
+		-- cahaya dan percikan energi
+		local lampu = Instance.new("PointLight")
+		lampu.Color, lampu.Range, lampu.Brightness = ENERGI, 9, 1.5
+		lampu.Parent = bilah
+		local percik = Instance.new("ParticleEmitter")
+		percik.Color = ColorSequence.new(Color3.new(1, 1, 1), ENERGI)
+		percik.Size = NumberSequence.new(0.14, 0)
+		percik.Transparency = NumberSequence.new(0.1, 1)
+		percik.Lifetime = NumberRange.new(0.3, 0.7)
+		percik.Speed = NumberRange.new(0.2, 0.8)
+		percik.SpreadAngle = Vector2.new(180, 180)
+		percik.Rate = 18
+		percik.LightEmission = 1
+		percik.Parent = bilah
+
+		-- jejak tebasan
 		local ujung, pangkal = Instance.new("Attachment"), Instance.new("Attachment")
-		ujung.Position, pangkal.Position = Vector3.new(0, 1.8, 0), Vector3.new(0, -1.8, 0)
+		ujung.Position, pangkal.Position = Vector3.new(0, 2.3, 0), Vector3.new(0, -1.4, 0)
 		ujung.Parent, pangkal.Parent = bilah, bilah
 		local jejak = Instance.new("Trail")
 		jejak.Name = "Jejak"
 		jejak.Attachment0, jejak.Attachment1 = ujung, pangkal
-		jejak.Color = ColorSequence.new(Color3.new(1, 1, 1), C.aksen2)
-		jejak.Transparency = NumberSequence.new(0.15, 1)
-		jejak.Lifetime = 0.22
+		jejak.Color = ColorSequence.new(Color3.new(1, 1, 1), ENERGI)
+		jejak.Transparency = NumberSequence.new(0.1, 1)
+		jejak.Lifetime = 0.3
 		jejak.LightEmission = 1
 		jejak.Enabled = false
 		jejak.Parent = bilah
