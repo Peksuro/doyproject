@@ -4590,7 +4590,17 @@ end
 			if statusAnim then statusAnim.Text = "Animasi: " .. teks end
 		end
 
+		local KODE_TERBANG = 0.0231 -- sinyal "sedang terbang" untuk pengguna script lain
+		local sinyalTerbang = nil
+
 		local function stopAnimTerbang()
+			if sinyalTerbang then
+				pcall(function()
+					sinyalTerbang:Stop(0)
+					sinyalTerbang:Destroy()
+				end)
+				sinyalTerbang = nil
+			end
 			for _, t in ipairs({ trackDiam, trackMeluncur }) do
 				pcall(function()
 					t:Stop(0.2)
@@ -4602,8 +4612,17 @@ end
 
 		local function mainkanAnimTerbang(h)
 			stopAnimTerbang()
+			pcall(function()
+				local anim = Instance.new("Animation")
+				anim.AnimationId = "rbxassetid://"
+					.. (h.RigType == Enum.HumanoidRigType.R15 and "507770677" or "129423030")
+				sinyalTerbang = h:FindFirstChildOfClass("Animator"):LoadAnimation(anim)
+				sinyalTerbang.Priority = Enum.AnimationPriority.Core
+				sinyalTerbang.Looped = true
+				sinyalTerbang:Play(0, 0.001, KODE_TERBANG)
+			end)
 			if h.RigType ~= Enum.HumanoidRigType.R15 then
-				lapor("avatar R6 tidak didukung, gunakan R15")
+				lapor("Superman (R6)")
 				return
 			end
 			local ok, err = pcall(function()
@@ -4631,6 +4650,91 @@ end
 			if lepas and lepas.IsPlaying then lepas:Stop(0.25) end
 			if pakai and not pakai.IsPlaying then pakai:Play(0.25) end
 		end
+
+		-- POSE SUPERMAN: diterapkan di layar tiap pengguna script pada siapa pun yang terbang
+		local terbang = {} -- [Player] = tingkat meluncur, 0 (melayang) sampai 1
+		local cekBerikut = 0
+
+		local function poseSuperman(p, t)
+			local char = p.Character
+			if not char then
+				return
+			end
+			local function atur(bagian, sendi, x, z)
+				local b = char:FindFirstChild(bagian)
+				local j = b and b:FindFirstChild(sendi)
+				if j then
+					j.Transform = CFrame.Angles(math.rad(x), 0, math.rad(z or 0))
+				end
+			end
+			local function campur(diam, meluncur)
+				return diam + (meluncur - diam) * t
+			end
+			if char:FindFirstChild("RightUpperArm") then -- R15
+				atur("LowerTorso", "Root", 0)
+				atur("UpperTorso", "Waist", campur(0, 8))
+				atur("Head", "Neck", campur(0, 55))
+				atur("RightUpperArm", "RightShoulder", campur(0, 176), campur(14, 4))
+				atur("LeftUpperArm", "LeftShoulder", campur(0, 176), campur(-14, -4))
+				atur("RightLowerArm", "RightElbow", campur(12, 0))
+				atur("LeftLowerArm", "LeftElbow", campur(12, 0))
+				atur("RightHand", "RightWrist", 0)
+				atur("LeftHand", "LeftWrist", 0)
+				atur("RightUpperLeg", "RightHip", 0, 2)
+				atur("LeftUpperLeg", "LeftHip", campur(14, 0), -2)
+				atur("RightLowerLeg", "RightKnee", 0)
+				atur("LeftLowerLeg", "LeftKnee", campur(-35, 0))
+				atur("RightFoot", "RightAnkle", -30)
+				atur("LeftFoot", "LeftAnkle", -30)
+			else -- R6: sumbu sendinya berbeda
+				local function r6(sendi, cf)
+					local torso = char:FindFirstChild("Torso")
+					local j = torso and torso:FindFirstChild(sendi)
+					if j then
+						j.Transform = cf
+					end
+				end
+				r6("Neck", CFrame.Angles(math.rad(campur(0, -55)), 0, 0))
+				r6("Right Shoulder", CFrame.Angles(0, 0, math.rad(campur(10, 175))))
+				r6("Left Shoulder", CFrame.Angles(0, 0, math.rad(campur(-10, -175))))
+				r6("Right Hip", CFrame.identity)
+				r6("Left Hip", CFrame.identity)
+			end
+		end
+
+		local function cariYangTerbang()
+			local baru = {}
+			for _, p in ipairs(game:GetService("Players"):GetPlayers()) do
+				local h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+				local animator = h and h:FindFirstChildOfClass("Animator")
+				if animator then
+					for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
+						if math.abs(tr.Speed - KODE_TERBANG) < 0.0001 then
+							baru[p] = terbang[p] or 0
+							break
+						end
+					end
+				end
+			end
+			terbang = baru
+		end
+
+		table.insert(UI.koneksiPemain, RunService.Stepped:Connect(function(_, dt)
+			if os.clock() >= cekBerikut then
+				cekBerikut = os.clock() + 0.2
+				pcall(cariYangTerbang)
+			end
+			for p, t in pairs(terbang) do
+				local r = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+				if r then
+					local v = r.AssemblyLinearVelocity
+					local tujuan = Vector3.new(v.X, 0, v.Z).Magnitude > 3 and 1 or 0
+					t += (tujuan - t) * math.min(dt * 7, 1)
+					terbang[p] = t
+					pcall(poseSuperman, p, t)
+				end
+			end
+		end))
 
 		local function matikanFly()
 			stopAnimTerbang()
@@ -14142,6 +14246,7 @@ end
 			or keadaan == Enum.HumanoidStateType.Swimming
 			or keadaan == Enum.HumanoidStateType.Climbing
 			or keadaan == Enum.HumanoidStateType.Physics
+			or keadaan == Enum.HumanoidStateType.PlatformStanding
 		then
 			d.lari = 0
 			return
