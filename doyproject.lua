@@ -4186,7 +4186,8 @@ end
 
 	for i, info in ipairs({
 		{ "teleport", "Teleport", "Pindah ke posisi pemain" },
-		{ "movement", "Kecepatan & Lompatan", "Kecepatan lari, tinggi lompat, jalan di air" },
+		{ "movement", "Kecepatan & Lompatan", "Atur kecepatan lari dan tinggi lompat" },
+		{ "air", "Jalan di Air", "Berjalan di permukaan air" },
 		{ "fly", "Fly & Noclip", "Terbang dan tembus tembok" },
 		{ "spectator", "Spectator", "Lihat dari kamera pemain lain" },
 		{ "sync", "Sync Emote", "Tiru emote pemain lain" },
@@ -4495,7 +4496,7 @@ end
 	-- Jalan di air: pijakan tak terlihat (lokal) di permukaan air terrain
 	----------------------------------------------------------------
 	do
-		local f = UI.seksi(halaman.movement, "Jalan di Air")
+		local f = UI.seksi(halaman.air, "Jalan di Air")
 		local pijakan, konAir = nil, nil
 
 		local params = RaycastParams.new()
@@ -5218,7 +5219,7 @@ do
 		grafik = "cuaca langit cahaya fps hd salju hujan awan ungu",
 		autosapa = "sapa chat halo waypoint radius",
 		pengaturan = "logo setting",
-		movement = "teleport tp spectator sync fly terbang noclip kamera speed lompat",
+		movement = "teleport tp spectator sync fly terbang noclip kamera speed lompat jalan air",
 		gerobak = "grobak duduk",
 		peta = "map lokasi pegang",
 		hide = "sembunyikan avatar pemain",
